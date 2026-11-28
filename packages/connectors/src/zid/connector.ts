@@ -63,6 +63,8 @@ export interface RedactedOrder {
   status: string | null;
   payment_status: string | null;
   order_total: string | null;
+  /** Zid's own formatted total, e.g. "110.00 SAR" (what the merchant sees). */
+  order_total_string: string | null;
   currency_code: string | null;
   source: string | null;
 }
@@ -221,6 +223,7 @@ export function redactOrder(o: Record<string, unknown>): RedactedOrder {
     status: status && (typeof status.code === "string" || typeof status.code === "number") ? String(status.code) : null,
     payment_status: str(o.payment_status),
     order_total: typeof total === "number" || typeof total === "string" ? String(total) : null,
+    order_total_string: str(o.order_total_string),
     currency_code: str(o.currency_code),
     source: str(o.source),
   };

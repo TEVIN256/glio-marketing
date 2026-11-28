@@ -55,7 +55,7 @@ export function aggregateStoreDay(orders: RedactedOrder[], fallbackCurrency: str
       throw new PlatformError(`Order ${o.id} is in ${o.currency_code}, the store reports in ${currency}`, "zid", "ZID_MIXED_CURRENCY", false);
     }
     if (o.order_total === null) throw new PlatformError(`Order ${o.id} has no total`, "zid", "ZID_MISSING_TOTAL", false);
-    const total = storeAmountToMinor(o.order_total, currency, o.id);
+    const total = storeAmountToMinor(o.order_total, currency, o.id, o.order_total_string);
     f.orders += 1;
     f.grossMinor += total;
     if (payment === "refunded" || status === "reversed") {
@@ -70,25 +70,40 @@ export function aggregateStoreDay(orders: RedactedOrder[], fallbackCurrency: str
 }
 
 /**
- * An order total in minor units. Zid sends totals as strings or as JSON numbers, and numbers can
- * carry binary floating-point noise (its docs show 124.1499994817 for 124.15). Noise is a
- * difference below a thousandth of a minor unit and is read as the amount Zid itself displays
- * (order_total_string); a genuine sub-halala amount is still refused (STORE_BAD_AMOUNT), never rounded.
+ * An order total in minor units. Zid's raw `order_total` can carry calculation residue
+ * (WAKE UP's first sync: "110.00009950243000" for 110.00; the docs show 124.1499994817 for 124.15).
+ * Rule: an exact raw total is used as is. Otherwise Zid's own displayed total
+ * (`order_total_string`, e.g. "110.00 SAR", what the merchant sees) is used, provided it parses
+ * exactly in the currency and agrees with the raw value to within one minor unit. Without a usable
+ * display, residue under a thousandth of a minor unit is read as the nearest amount. Anything else
+ * is refused (STORE_BAD_AMOUNT): GLIO never picks a rounding itself.
  */
-export function storeAmountToMinor(value: string, currency: string, orderId: string): bigint {
+export function storeAmountToMinor(value: string, currency: string, orderId: string, displayed?: string | null): bigint {
   try {
     return decimalToMinor(value, currency);
   } catch (err) {
     if (!(err instanceof MoneyError)) throw err;
-    const digits = minorUnitDigits(currency);
-    const n = Number(value);
-    if (Number.isFinite(n) && n >= 0) {
-      const scaled = n * 10 ** digits;
-      const nearest = Math.round(scaled);
-      if (Math.abs(scaled - nearest) < 0.001 && Number.isSafeInteger(nearest)) return BigInt(nearest);
-    }
-    throw new PlatformError(`Order ${orderId}: total "${value}" isn't a ${currency} amount`, "zid", "STORE_BAD_AMOUNT", false);
   }
+  const digits = minorUnitDigits(currency);
+  const raw = Number(value);
+  const refuse = () => new PlatformError(`Order ${orderId}: total "${value}" (shown as "${displayed ?? ""}") isn't a ${currency} amount`,
+    "zid", "STORE_BAD_AMOUNT", false);
+  if (!Number.isFinite(raw) || raw < 0) throw refuse();
+  const scaled = raw * 10 ** digits;
+  if (displayed) {
+    const text = displayed.replace(/[^\d.,]/g, "").replace(/,/g, "");
+    let shown: bigint | null = null;
+    try {
+      shown = /^\d+(\.\d+)?$/.test(text) ? decimalToMinor(text, currency) : null;
+    } catch {
+      shown = null;
+    }
+    if (shown !== null && Math.abs(Number(shown) - scaled) <= 1) return shown;
+    throw refuse();
+  }
+  const nearest = Math.round(scaled);
+  if (Math.abs(scaled - nearest) < 0.001 && Number.isSafeInteger(nearest)) return BigInt(nearest);
+  throw refuse();
 }
 
 /** The token bundle kept in the secret store (Vault) as JSON. Never in a table, never logged. */

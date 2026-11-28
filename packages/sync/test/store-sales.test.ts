@@ -8,7 +8,7 @@ import {
 import { zidOrder } from "../../connectors/test/fixtures/zid-orders.ts";
 
 const o = (id: string, over: Partial<RedactedOrder> = {}): RedactedOrder => ({
-  id, created_at: "2026-01-01 10:00:00", status: "new", payment_status: "paid", order_total: "100.00", currency_code: "SAR", source: "Store", ...over,
+  id, created_at: "2026-01-01 10:00:00", status: "new", payment_status: "paid", order_total: "100.00", order_total_string: null, currency_code: "SAR", source: "Store", ...over,
 });
 
 describe("store day figures", () => {
@@ -196,5 +196,10 @@ describe("store order totals", () => {
     expect(storeAmountToMinor("124.1499994817", "SAR", "1")).toBe(12415n);
     expect(storeAmountToMinor("99.9900000001", "SAR", "1")).toBe(9999n);
     expect(() => storeAmountToMinor("10.005", "SAR", "7")).toThrow(/isn't a SAR amount/);
+    // WAKE UP's real order: residue of ~0.01 halala; Zid displays 110.00 SAR.
+    expect(storeAmountToMinor("110.00009950243000", "SAR", "502709396", "110.00 SAR")).toBe(11000n);
+    expect(storeAmountToMinor("1234.5000001", "SAR", "1", "1,234.50 SAR")).toBe(123450n);
+    expect(() => storeAmountToMinor("110.00009950243000", "SAR", "1")).toThrow(/isn't a SAR amount/); // no display: not guessed
+    expect(() => storeAmountToMinor("110.0000995", "SAR", "1", "120.00 SAR")).toThrow(/isn't a SAR amount/); // display disagrees
   });
 });

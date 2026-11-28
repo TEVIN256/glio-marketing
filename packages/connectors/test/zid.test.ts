@@ -74,7 +74,7 @@ describe("Zid store and orders", () => {
     const text = JSON.stringify(day);
     for (const personal of ["Test Customer", "customer@example.test", "966500000000", "Test Street", "Test City"]) expect(text).not.toContain(personal);
     expect(day.orders[0]).toEqual({
-      id: "1", created_at: "2026-01-01 10:00:00", status: "new", payment_status: "paid", order_total: "100.00", currency_code: "SAR", source: "Store",
+      id: "1", created_at: "2026-01-01 10:00:00", status: "new", payment_status: "paid", order_total: "100.00", order_total_string: "100.00 SAR", currency_code: "SAR", source: "Store",
     });
   });
 

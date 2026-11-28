@@ -5,6 +5,7 @@ import type { Dict } from "@/lib/i18n";
 import { formatMoney } from "@/lib/money-display";
 import type { StoreView } from "@/lib/store";
 import { riyadhDateTime } from "@/lib/sync-status";
+import { PendingButton } from "./PendingButton";
 
 type Action = (formData: FormData) => Promise<void>;
 
@@ -105,7 +106,7 @@ export function StoreCard({
             {hidden}
             <input type="hidden" name="from" value={period.from} />
             <input type="hidden" name="to" value={period.to} />
-            <button type="submit" className="secondary">{t.storeSync}</button>
+            <PendingButton className="secondary" label={t.storeSync} pendingLabel={t.syncRunning} />
           </form>
           {c.status !== "active" && (
             <form action={actions.connect}>

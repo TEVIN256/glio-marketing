@@ -170,7 +170,9 @@ If Zid instead sends you to `/integrations/zid/start` (e.g. after activating the
 
 **First real connection — verify before relying on it:** for 3 recent days, compare GLIO's Orders and Gross for each day with the Zid dashboard's orders report for the same day. Differences to look for: day boundaries (time zone of `date_from`/`date_to`), cancelled/voided handling, partial refunds. Record the result here.
 
-Daily job: refreshes the store's tokens when older than 30 days (Zid's refresh token lives 1 year) and re-syncs the last 7 days. A refused sign-in (app uninstalled) marks the store "needs reconnecting".
+Daily store job (`/api/cron/stores`, 05:30 UTC = 08:30 Riyadh, separate from the main daily job): refreshes the store's tokens when older than 30 days (Zid's refresh token lives 1 year) and syncs the last 30 days within ~50 s, missing days first, then the others newest first (later cancellations and refunds). A busy store fills in over a few runs or presses of "Sync store sales" (45 s each). A refused sign-in (app uninstalled) marks the store "needs reconnecting".
+
+**First real connection (WAKE UP, 2026-11-28):** connected; scopes had to be Store Core Details + Orders (not Store Business Details); raw totals carry residue (e.g. `110.00009950243000`), handled via Zid's displayed total (ADR-039 amendment 2). First 3 days: 854 orders, SAR 101,569.74 net, 2 cancelled. Comparison with Zid's own report: pending.
 
 ## Profitability (break-even ROAS)
 

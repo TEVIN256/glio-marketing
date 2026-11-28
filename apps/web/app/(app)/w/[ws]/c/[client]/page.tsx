@@ -32,7 +32,7 @@ const KPI_ORDER: MetricId[] = METRIC_ORDER;
 const fill = (text: string, n: string | number | undefined) => text.replace("{n}", String(Number(n) || 0));
 
 // Opening the page may refresh today's figures from TikTok (bounded to 8 s, then shown from storage).
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 export default async function ClientDashboard({
   params, searchParams,

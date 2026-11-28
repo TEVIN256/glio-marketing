@@ -366,8 +366,8 @@ export async function syncStore(formData: FormData) {
   let failure: string | null = null;
   let partial = "";
   try {
-    // The client page's maxDuration is 30 s: sync for up to 20 s, missing days first.
-    const r = await syncClientStore(serverDb(), ws, client, from, to, 20_000);
+    // The client page's maxDuration is 60 s: sync for up to 45 s, missing days first.
+    const r = await syncClientStore(serverDb(), ws, client, from, to, 45_000);
     if (r.stores === 0) failure = "STORE_NOT_FOUND";
     else if (!r.complete) partial = `&sd=${r.days}&sr=${r.remaining}`;
   } catch (err) {

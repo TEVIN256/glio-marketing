@@ -153,6 +153,8 @@ Reporting only (GLIO never changes anything on Snapchat). Setup (owner, once):
 
 **First real connection — verify before relying on it:** for a recent 7-day period, compare Spend, Impressions, Swipe Ups, Purchases and Purchase value in Snap Ads Manager (same attribution: 28-day swipe / 1-day view, same time zone) with GLIO. Spend may differ by under half a halala per campaign-day (rounding from micro-currency). Note that Snap finalises metrics 48 hours after the day.
 
+**Verified (2026-11-28):** WAKE UP's Snapchat ad account connected (OAuth app "GLIO" in GLIO's Snap organization; keys `SNAPCHAT_CLIENT_ID` Config + `SNAPCHAT_CLIENT_SECRET` Secret, Production). GLIO's figures matched Snap Ads Manager for the same 7 days (owner's check). Setup lesson: both keys must exist; Diagnostics shows "not set" if either is missing.
+
 Revoking: accounts.snapchat.com → Manage Apps → delete GLIO (Snap has no revoke API). Disconnecting in GLIO deletes the stored token.
 
 ## Zid store connection (store sales, ADR-039)

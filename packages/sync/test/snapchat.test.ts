@@ -3,7 +3,7 @@ import { TestDb, service, user } from "@glio/db/test-harness";
 import { type FetchLike, SnapchatConnector } from "@glio/connectors";
 import {
   InMemorySecretStore, SnapchatAccessTokenStore, type SqlExecutor, connectAdAccounts, disconnectAdAccount, newSecretRef,
-  reconcile, runSync, suggestForClient,
+  reconcile, refreshIntraday, runSync, suggestForClient,
 } from "../src/index.ts";
 
 /** SYNTHETIC Snapchat API (shapes from developers.snap.com). The access token must be the minted one, never the refresh token. */
@@ -83,6 +83,37 @@ describe("Snapchat end to end (synthetic)", () => {
     expect(metrics).toContain("spend");
     expect(metrics).not.toContain("impressions"); // Snap's account totals don't report it: not checked, not "not comparable"
     expect(refreshCalls).toBe(1); // one access token reused for the sync and the reconciliation
+  });
+
+  it("today so far: hourly rows, and today's day totals summed from those hours", async () => {
+    const hourly = new SnapchatConnector({
+      fetch: async (url, init) => {
+        const u = new URL(url);
+        if (u.hostname === "accounts.snapchat.com") return { status: 200, json: async () => ({ access_token: "snap-access-1", expires_in: 3600 }) };
+        if (init?.headers?.Authorization !== "Bearer snap-access-1") return { status: 401, json: async () => ({}) };
+        if (u.pathname.endsWith("/campaigns")) return { status: 200, json: async () => ({ request_status: "SUCCESS", campaigns: [{ campaign: { id: "test-snap-camp", name: "Test Snap Campaign" } }] }) };
+        if (u.pathname.endsWith("/stats")) {
+          return { status: 200, json: async () => ({ request_status: "SUCCESS", request_id: "t", timeseries_stats: [{ timeseries_stat: { breakdown_stats: { campaign: [{ id: "test-snap-camp", timeseries: [
+            { start_time: "2026-11-28T09:00:00.000+03:00", stats: { impressions: 100, swipes: 5, spend: 10_004_000, conversion_purchases: 1, conversion_purchases_value: 150_000_000 } },
+            { start_time: "2026-11-28T10:00:00.000+03:00", stats: { impressions: 50, swipes: 3, spend: 5_004_000, conversion_purchases: 2, conversion_purchases_value: 99_990_000 } },
+          ] }] } } }] }) };
+        }
+        return { status: 200, json: async () => ({ request_status: "SUCCESS", adaccounts: [{ adaccount: { id: ACCOUNT, currency: "SAR", timezone: "Asia/Riyadh" } }] }) };
+      },
+      now: () => new Date("2026-11-28T08:30:00Z"), // 11:30 Riyadh
+    });
+    const secrets = new SnapchatAccessTokenStore(vault, (rt) => hourly.refresh({ clientId: "c", clientSecret: "s", refreshToken: rt }));
+    const r = await refreshIntraday({ db: exec, connector: hourly, secrets, retry: { attempts: 1 } },
+      { adAccountId: accountId, day: "2026-11-28", grains: ["day", "hour"], minIntervalMinutes: 10 });
+    expect(r).toEqual({ status: "refreshed", rows: 3 });
+    const rows = await exec.query(
+      `select grain, hour, spend_minor::text as spend, clicks::text, conversions::text, purchase_value_minor::text as value
+       from metric_intraday where ad_account_id = $1 order by grain, hour`, [accountId]);
+    expect(rows).toEqual([
+      { grain: "day", hour: 0, spend: "1500", clicks: "8", conversions: "3.0000", value: "24999" },
+      { grain: "hour", hour: 9, spend: "1000", clicks: "5", conversions: "1.0000", value: "15000" },
+      { grain: "hour", hour: 10, spend: "500", clicks: "3", conversions: "2.0000", value: "9999" },
+    ]);
   });
 
   it("GLIO's suggestions ignore Snapchat campaigns (no executor for Snapchat)", async () => {

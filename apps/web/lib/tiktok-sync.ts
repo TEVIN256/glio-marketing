@@ -8,7 +8,7 @@ export function configuredAdPlatforms(): AdPlatform[] {
 }
 
 /** Connector and secret store for one platform. Snapchat: 1-hour access tokens minted from the stored refresh token. */
-function depsFor(db: SqlExecutor, platform: AdPlatform): { connector: ReportingConnector; secrets: SecretStore } {
+export function depsFor(db: SqlExecutor, platform: AdPlatform): { connector: ReportingConnector; secrets: SecretStore } {
   const vault = new VaultSecretStore(db);
   if (platform === "snapchat") {
     const connector = new SnapchatConnector();

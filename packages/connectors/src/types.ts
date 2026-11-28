@@ -118,6 +118,11 @@ export interface ReportingConnector {
   readonly accountTotalsMetrics?: ReadonlyArray<"spend" | "impressions" | "clicks" | "conversions">;
   /** Platform-reported totals for the whole account and range (max maxDaysPerRequest days). */
   fetchAccountTotals(req: AccountTotalsRequest): Promise<AccountTotals>;
+  /**
+   * True when "today" per-campaign day totals must be summed from the hourly rows (the platform's
+   * DAY reports need a finished day: Snapchat). Default: today's day totals come from a DAY request.
+   */
+  readonly intradayDayFromHours?: boolean;
   /** Campaign x hour for one day (optional: platforms without hourly reports omit it). */
   fetchHourlyReportPage?(req: HourlyReportRequest): Promise<HourlyReportPage>;
 }

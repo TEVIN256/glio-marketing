@@ -135,3 +135,56 @@ describe("helpers", () => {
     expect(localDate("2016-08-05T22:00:00.000-07:00", "America/Los_Angeles")).toBe("2016-08-05");
   });
 });
+
+describe("Snapchat today so far (hourly)", () => {
+  const hoursPage = { request_status: "SUCCESS", request_id: "h", timeseries_stats: [{ timeseries_stat: { breakdown_stats: { campaign: [{ id: "test-camp-a", timeseries: [
+    { start_time: "2026-11-28T09:00:00.000+03:00", stats: { impressions: 100, swipes: 5, spend: 10_000_000, conversion_purchases: 1, conversion_purchases_value: 150_000_000 } },
+    { start_time: "2026-11-28T11:00:00.000Z", stats: { impressions: 40, swipes: 2, spend: 4_005_000, conversion_purchases: 0, conversion_purchases_value: 0 } }, // 14:00 Riyadh
+  ] }] } } }] };
+
+  it("asks for HOUR from local midnight to the next hour boundary, so the hour in progress is included", async () => {
+    const urls: string[] = [];
+    const fetch: FetchLike = async (url) => {
+      urls.push(url);
+      const u = new URL(url);
+      if (u.pathname.endsWith("/campaigns")) return { status: 200, json: async () => campaigns };
+      if (u.pathname.endsWith("/stats")) return { status: 200, json: async () => hoursPage };
+      return { status: 200, json: async () => account };
+    };
+    const c = new SnapchatConnector({ fetch, now: () => new Date("2026-11-28T11:20:00Z") }); // 14:20 in Riyadh
+    const page = await c.fetchHourlyReportPage({ accessToken: "tok", externalAccountId: ACCOUNT, day: "2026-11-28", page: 1 });
+    const q = Object.fromEntries(new URL(urls.find((u) => u.includes("/stats"))!).searchParams);
+    expect(q).toMatchObject({ granularity: "HOUR", breakdown: "campaign", start_time: "2026-11-28T00:00:00.000+03:00", end_time: "2026-11-28T15:00:00.000+03:00" });
+    expect(page.rows.map((r) => [r.hour, r.spend, r.purchaseValue])).toEqual([[9, "10.00", "150.00"], [14, "4.01", "0.00"]]);
+    expect(c.intradayDayFromHours).toBe(true);
+  });
+
+  it("if Snap refuses an end in the future, retries once with completed hours only", async () => {
+    const ends: string[] = [];
+    const fetch: FetchLike = async (url) => {
+      const u = new URL(url);
+      if (u.pathname.endsWith("/campaigns")) return { status: 200, json: async () => campaigns };
+      if (u.pathname.endsWith("/stats")) {
+        ends.push(u.searchParams.get("end_time")!);
+        return ends.length === 1 ? { status: 400, json: async () => ({ request_status: "ERROR", error_code: "E1008" }) } : { status: 200, json: async () => hoursPage };
+      }
+      return { status: 200, json: async () => account };
+    };
+    await new SnapchatConnector({ fetch, now: () => new Date("2026-11-28T11:20:00Z") })
+      .fetchHourlyReportPage({ accessToken: "tok", externalAccountId: ACCOUNT, day: "2026-11-28", page: 1 });
+    expect(ends).toEqual(["2026-11-28T15:00:00.000+03:00", "2026-11-28T14:00:00.000+03:00"]);
+  });
+
+  it("a past day runs to the next midnight", async () => {
+    let end = "";
+    const fetch: FetchLike = async (url) => {
+      const u = new URL(url);
+      if (u.pathname.endsWith("/campaigns")) return { status: 200, json: async () => campaigns };
+      if (u.pathname.endsWith("/stats")) { end = u.searchParams.get("end_time")!; return { status: 200, json: async () => hoursPage }; }
+      return { status: 200, json: async () => account };
+    };
+    await new SnapchatConnector({ fetch, now: () => new Date("2026-11-28T11:20:00Z") })
+      .fetchHourlyReportPage({ accessToken: "tok", externalAccountId: ACCOUNT, day: "2026-11-27", page: 1 });
+    expect(end).toBe("2026-11-28T00:00:00.000+03:00");
+  });
+});

@@ -1,12 +1,13 @@
 import { after } from "next/server";
-import { DEMO_EXTERNAL_ID, TikTokConnector } from "@glio/connectors";
+import { DEMO_EXTERNAL_ID } from "@glio/connectors";
 import { addDays, minorUnitDigits, todayIn } from "@glio/core";
 import { formatDecimal, formatMoney, roundRatio, trimDecimal } from "@glio/reports";
-import { INTRADAY_MIN_INTERVAL_MINUTES, type SqlExecutor, VaultSecretStore, clientValueSources, refreshIntraday } from "@glio/sync";
+import { type AdPlatform, INTRADAY_MIN_INTERVAL_MINUTES, type SqlExecutor, clientValueSources, refreshIntraday } from "@glio/sync";
+import { configuredAdPlatforms, depsFor } from "./tiktok-sync";
 
 /**
- * SERVER ONLY. "Today so far" for a client page (ADR-033): refreshes TikTok's
- * provisional figures for today when they are older than 10 minutes (and
+ * SERVER ONLY. "Today so far" for a client page (ADR-033): refreshes the provisional
+ * figures of TikTok and Snapchat (ADR-043) for today when they are older than 10 minutes (and
  * yesterday's hours once a day, for comparison), then reads them back. Callers
  * check the user's access first. Provisional data never reaches reports.
  */
@@ -67,10 +68,12 @@ function minutesSinceMidnight(tz: string, now = new Date()): number {
   return get("hour") * 60 + get("minute");
 }
 
-async function refreshAll(db: SqlExecutor, accounts: Array<{ id: string }>, day: string, tz: string, force: boolean) {
-  const deps = { db, connector: new TikTokConnector(), secrets: new VaultSecretStore(db), retry: { attempts: 2 } };
+async function refreshAll(db: SqlExecutor, accounts: Array<{ id: string; platform: AdPlatform }>, day: string, tz: string, force: boolean) {
+  const byPlatform = new Map<AdPlatform, ReturnType<typeof depsFor>>();
   const sinceMidnight = Math.max(1, minutesSinceMidnight(tz));
   await Promise.all(accounts.map(async (a) => {
+    if (!byPlatform.has(a.platform)) byPlatform.set(a.platform, depsFor(db, a.platform));
+    const deps = { db, ...byPlatform.get(a.platform)!, retry: { attempts: 2 } };
     const t = await refreshIntraday(deps, { adAccountId: a.id, day, grains: ["day", "hour"], minIntervalMinutes: force ? 1 : INTRADAY_MIN_INTERVAL_MINUTES });
     const y = await refreshIntraday(deps, { adAccountId: a.id, day: addDays(day, -1), grains: ["hour"], minIntervalMinutes: sinceMidnight });
     for (const r of [t, y]) {
@@ -79,30 +82,38 @@ async function refreshAll(db: SqlExecutor, accounts: Array<{ id: string }>, day:
   }));
 }
 
-/** Null when the client has no connected (non-demo) TikTok account. */
+/**
+ * Null when the client has no connected (non-demo) TikTok or Snapchat account. Hours are shown in one
+ * time zone (the first TikTok account's, else the first Snapchat account's); accounts in another
+ * time zone are left out of "today", since their hours and day boundaries are different moments.
+ */
 export async function loadToday(db: SqlExecutor, clientId: string, opts: { refresh: boolean; force?: boolean }): Promise<TodayView | null> {
-  const accounts = await db.query(
-    `select id, timezone from public.ad_accounts
-     where client_id = $1 and platform = 'tiktok' and status = 'active' and external_id <> $2 order by created_at`,
-    [clientId, DEMO_EXTERNAL_ID],
+  const platforms = configuredAdPlatforms();
+  const all = await db.query(
+    `select id, platform, timezone from public.ad_accounts
+     where client_id = $1 and platform = any($3::text[]) and status = 'active' and external_id <> $2
+     order by (platform = 'tiktok') desc, created_at`,
+    [clientId, DEMO_EXTERNAL_ID, platforms.length ? platforms : ["tiktok"]],
   );
-  if (accounts.length === 0) return null;
-  const timezone = validZone(accounts[0]!.timezone as string | null);
+  if (all.length === 0) return null;
+  const timezone = validZone(all[0]!.timezone as string | null);
+  const accounts = all.filter((a) => validZone(a.timezone as string | null) === timezone);
   const day = todayIn(timezone);
 
   if (opts.refresh) {
     // Never hold the page for long: after 8 s show what is stored and let the refresh finish in the background.
-    const work = refreshAll(db, accounts as Array<{ id: string }>, day, timezone, Boolean(opts.force)).catch((err) =>
+    const work = refreshAll(db, accounts as Array<{ id: string; platform: AdPlatform }>, day, timezone, Boolean(opts.force)).catch((err) =>
       console.error(JSON.stringify({ event: "intraday_refresh_failed", error: String(err).slice(0, 200) })));
     const finished = await Promise.race([work.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), 8000))]);
     if (!finished) after(() => work);
   }
 
+  const ids = accounts.map((a) => a.id as string);
   const [runs, dayRows, hourRows] = await Promise.all([
     db.query(
       `select status, error_code, coalesce(finished_at, started_at) as at from public.sync_runs
-       where client_id = $1 and kind = 'intraday' and date_from = $2 order by started_at desc limit 20`,
-      [clientId, day],
+       where client_id = $1 and kind = 'intraday' and date_from = $2 and ad_account_id = any($3::uuid[]) order by started_at desc limit 20`,
+      [clientId, day, ids],
     ),
     db.query(
       `select entity_id, max(entity_name) as name, currency,
@@ -112,15 +123,15 @@ export async function loadToday(db: SqlExecutor, clientId: string, opts: { refre
               sum(shop_revenue_minor)::text as shop_value, count(shop_revenue_minor)::int as n_shop,
               sum(conversions)::text as conv, count(conversions)::int as n_conv,
               sum(clicks)::text as clicks, count(clicks)::int as n_clicks, count(*)::int as n
-       from public.metric_intraday where client_id = $1 and day = $2 and grain = 'day'
+       from public.metric_intraday where client_id = $1 and day = $2 and grain = 'day' and ad_account_id = any($3::uuid[])
        group by entity_id, currency order by sum(spend_minor) desc nulls last, entity_id`,
-      [clientId, day],
+      [clientId, day, ids],
     ),
     db.query(
       `select day::text as day, hour, currency, sum(spend_minor)::text as spend, sum(clicks)::text as clicks, sum(conversions)::text as conv
-       from public.metric_intraday where client_id = $1 and day in ($2::date, $3::date) and grain = 'hour'
+       from public.metric_intraday where client_id = $1 and day in ($2::date, $3::date) and grain = 'hour' and ad_account_id = any($4::uuid[])
        group by day, hour, currency`,
-      [clientId, day, addDays(day, -1)],
+      [clientId, day, addDays(day, -1), ids],
     ),
   ]);
 

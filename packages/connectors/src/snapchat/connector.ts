@@ -1,6 +1,6 @@
 import {
-  type AccountTotals, type AccountTotalsRequest, type DailyMetricRow, type DailyReportRequest, type FetchLike,
-  PlatformError, type ReportingConnector, type ReportPage,
+  type AccountTotals, type AccountTotalsRequest, type DailyReportRequest, type FetchLike,
+  type HourlyMetricRow, type HourlyReportPage, type HourlyReportRequest, PlatformError, type ReportingConnector, type ReportPage,
 } from "../types.ts";
 
 /**
@@ -55,6 +55,8 @@ export interface SnapchatAdAccount {
 export interface SnapchatConnectorOptions {
   fetch?: FetchLike;
   apiBase?: string;
+  /** Clock override for tests. */
+  now?: () => Date;
 }
 
 type Json = Record<string, unknown>;
@@ -63,8 +65,11 @@ export class SnapchatConnector implements ReportingConnector {
   readonly platform = "snapchat" as const;
   readonly maxDaysPerRequest = SNAPCHAT_MAX_DAYS;
   readonly accountTotalsMetrics = ["spend"] as const;
+  /** Today's per-campaign day totals are the sum of the hourly figures (DAY needs a finished day). */
+  readonly intradayDayFromHours = true;
   private readonly fetchImpl: FetchLike;
   private readonly apiBase: string;
+  private readonly now: () => Date;
   /** Per instance: account time zone, campaign names, and next-page links of a stats request. */
   private readonly accounts = new Map<string, { timezone: string; currency: string | null }>();
   private readonly campaignNames = new Map<string, Map<string, string>>();
@@ -73,6 +78,7 @@ export class SnapchatConnector implements ReportingConnector {
   constructor(opts: SnapchatConnectorOptions = {}) {
     this.fetchImpl = opts.fetch ?? (globalThis.fetch as unknown as FetchLike);
     this.apiBase = opts.apiBase ?? SNAPCHAT_API_BASE;
+    this.now = opts.now ?? (() => new Date());
   }
 
   static authorizationUrl(args: { clientId: string; redirectUri: string; state: string }): string {
@@ -137,29 +143,65 @@ export class SnapchatConnector implements ReportingConnector {
 
   async fetchDailyReportPage(req: DailyReportRequest): Promise<ReportPage> {
     const acct = await this.account(req.accessToken, req.externalAccountId);
-    const names = await this.names(req.accessToken, req.externalAccountId);
+    return this.statsPage(req.accessToken, req.externalAccountId, acct, {
+      granularity: "DAY", start: dayStart(req.dateFrom, acct.timezone), end: dayStart(addDays(req.dateTo, 1), acct.timezone),
+      dateFrom: req.dateFrom, dateTo: req.dateTo, page: req.page,
+    });
+  }
+
+  /**
+   * Campaign x hour for one day in the ad account's time zone ("today so far"). HOUR granularity
+   * takes hour boundaries (measurement.md); for today the range ends at the next hour boundary so
+   * the hour in progress is included. Snap's docs don't say whether an end in the future is
+   * accepted: if the first page is refused, it retries once ending at the current hour (completed
+   * hours only). Purchases and purchase value are available per hour (only visit and reach metrics
+   * aren't), so Snapchat's day totals for today are the sum of these hours (`intradayDayFromHours`).
+   */
+  async fetchHourlyReportPage(req: HourlyReportRequest): Promise<HourlyReportPage> {
+    const acct = await this.account(req.accessToken, req.externalAccountId);
+    const now = localNow(acct.timezone, this.now());
+    const dayEnd = dayStart(addDays(req.day, 1), acct.timezone);
+    const isToday = req.day === now.date;
+    if (req.day > now.date) throw new Error(`Day ${req.day} hasn't started in ${acct.timezone}`);
+    const base = { granularity: "HOUR" as const, start: dayStart(req.day, acct.timezone), dateFrom: req.day, dateTo: req.day, page: req.page };
+    const nextHour = now.hour === 23 ? dayEnd : hourStart(req.day, now.hour + 1, acct.timezone);
+    try {
+      return await this.statsPage(req.accessToken, req.externalAccountId, acct, { ...base, end: isToday ? nextHour : dayEnd });
+    } catch (err) {
+      const refused = err instanceof PlatformError && !err.retryable && err.code !== "SNAPCHAT_UNAUTHORIZED" && err.code !== "SNAPCHAT_FORBIDDEN";
+      if (!isToday || req.page !== 1 || !refused || now.hour === 0) throw err;
+      return this.statsPage(req.accessToken, req.externalAccountId, acct, { ...base, end: hourStart(req.day, now.hour, acct.timezone) });
+    }
+  }
+
+  /** One page of ad-account stats broken down by campaign, as rows (hour set for HOUR granularity). */
+  private async statsPage(
+    accessToken: string, externalAccountId: string, acct: { timezone: string; currency: string | null },
+    o: { granularity: "DAY" | "HOUR"; start: string; end: string; dateFrom: string; dateTo: string; page: number },
+  ): Promise<ReportPage & { rows: HourlyMetricRow[] }> {
+    const names = await this.names(accessToken, externalAccountId);
     const requestParams = {
-      granularity: "DAY",
+      granularity: o.granularity,
       breakdown: "campaign",
       fields: SNAPCHAT_STATS_FIELDS.join(","),
-      start_time: dayStart(req.dateFrom, acct.timezone),
-      end_time: dayStart(addDays(req.dateTo, 1), acct.timezone),
+      start_time: o.start,
+      end_time: o.end,
       omit_empty: "true",
       limit: String(STATS_PAGE_LIMIT),
     };
-    const key = `${req.externalAccountId}|${req.dateFrom}|${req.dateTo}`;
-    const path = `/adaccounts/${encodeURIComponent(req.externalAccountId)}/stats`;
+    const key = `${externalAccountId}|${o.granularity}|${o.dateFrom}|${o.dateTo}`;
+    const path = `/adaccounts/${encodeURIComponent(externalAccountId)}/stats`;
     let url: string;
-    if (req.page === 1) url = `${this.apiBase}${path}?${new URLSearchParams(requestParams).toString()}`;
+    if (o.page === 1) url = `${this.apiBase}${path}?${new URLSearchParams(requestParams).toString()}`;
     else {
-      const next = this.nextLinks.get(`${key}|${req.page}`);
-      if (!next) throw new Error(`No next page ${req.page} for this Snapchat stats request`);
+      const next = this.nextLinks.get(`${key}|${o.page}`);
+      if (!next) throw new Error(`No next page ${o.page} for this Snapchat stats request`);
       url = next;
     }
-    const body = await this.get(req.accessToken, url);
+    const body = await this.get(accessToken, url);
     const stat = (arr(body.timeseries_stats)[0] as Json | undefined)?.timeseries_stat as Json | undefined;
     const campaigns = arr((stat?.breakdown_stats as Json | undefined)?.campaign) as Json[];
-    const rows: DailyMetricRow[] = [];
+    const rows: HourlyMetricRow[] = [];
     for (const c of campaigns) {
       const id = str(c.id);
       if (!id) continue;
@@ -167,10 +209,11 @@ export class SnapchatConnector implements ReportingConnector {
         const start = str(t.start_time);
         if (!start) continue;
         const date = localDate(start, acct.timezone);
-        if (date < req.dateFrom || date > req.dateTo) continue;
+        if (date < o.dateFrom || date > o.dateTo) continue;
         const s = (t.stats ?? {}) as Json;
         rows.push({
           level: "campaign", entityId: id, entityName: names.get(id) ?? null, date,
+          hour: o.granularity === "HOUR" ? localHour(start, acct.timezone) : 0,
           spend: microToDecimal(s.spend, acct.currency),
           impressions: int(s.impressions),
           clicks: int(s.swipes),
@@ -180,15 +223,15 @@ export class SnapchatConnector implements ReportingConnector {
       }
     }
     const next = str((body.paging as Json | undefined)?.next_link);
-    if (next) this.nextLinks.set(`${key}|${req.page + 1}`, this.safeLink(next));
+    if (next) this.nextLinks.set(`${key}|${o.page + 1}`, this.safeLink(next));
     return {
-      endpoint: path.replace(encodeURIComponent(req.externalAccountId), "{ad_account_id}"),
-      requestParams: { ...requestParams, page: req.page },
+      endpoint: path.replace(encodeURIComponent(externalAccountId), "{ad_account_id}"),
+      requestParams: { ...requestParams, page: o.page },
       payload: body,
       hashBasis: withoutRequestId(body),
-      page: req.page,
-      totalPages: next ? req.page + 1 : req.page,
-      rows,
+      page: o.page,
+      totalPages: next ? o.page + 1 : o.page,
+      rows: o.granularity === "DAY" ? rows.map(({ hour: _h, ...r }) => r) as HourlyMetricRow[] : rows,
     };
   }
 
@@ -296,6 +339,23 @@ export function localDate(instant: string, timeZone: string): string {
   const d = new Date(instant);
   if (Number.isNaN(d.getTime())) throw new PlatformError(`Unreadable time from Snapchat: ${instant}`, "snapchat", "SNAPCHAT_BAD_RESPONSE", false);
   return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+}
+
+/** "2026-11-01T14:00:00.000+03:00": the start of an hour of a day in an IANA time zone. */
+export function hourStart(day: string, hour: number, timeZone: string): string {
+  return `${day}T${String(hour).padStart(2, "0")}:00:00.000${isoOffset(timeZone, day)}`;
+}
+
+/** The hour (0-23) of an instant in an IANA time zone. */
+export function localHour(instant: string, timeZone: string): number {
+  const d = new Date(instant);
+  if (Number.isNaN(d.getTime())) throw new PlatformError(`Unreadable time from Snapchat: ${instant}`, "snapchat", "SNAPCHAT_BAD_RESPONSE", false);
+  const h = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", hourCycle: "h23" }).format(d);
+  return Number(h);
+}
+
+function localNow(timeZone: string, now: Date): { date: string; hour: number } {
+  return { date: localDate(now.toISOString(), timeZone), hour: localHour(now.toISOString(), timeZone) };
 }
 
 function isoOffset(timeZone: string, day: string): string {

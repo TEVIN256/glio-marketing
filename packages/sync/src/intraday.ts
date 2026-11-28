@@ -1,5 +1,5 @@
 import type { HourlyMetricRow, ReportingConnector, DailyMetricRow } from "@glio/connectors";
-import { decimalToMinor } from "@glio/core";
+import { decimalToMinor, minorUnitDigits } from "@glio/core";
 import { type RetryOptions, defaultRetry, withRetry } from "./retry.ts";
 import { type AdAccount, archivePayload } from "./run-sync.ts";
 import type { SecretStore } from "./secrets.ts";
@@ -71,7 +71,10 @@ export async function refreshIntraday(
     const valueSources = await clientValueSources(db, account.client_id);
 
     const collected: Array<{ grain: "day" | "hour"; row: DailyMetricRow & { hour?: number }; payloadId: number }> = [];
-    for (const grain of args.grains) {
+    // Snapchat: DAY reports need a finished day, so today's day totals are summed from the hours.
+    const dayFromHours = Boolean(connector.intradayDayFromHours) && args.grains.includes("day");
+    const fetchGrains: Array<"day" | "hour"> = dayFromHours ? ["hour"] : args.grains;
+    for (const grain of fetchGrains) {
       let page = 1;
       let total = 1;
       do {
@@ -94,6 +97,33 @@ export async function refreshIntraday(
     }
 
     const currency = account.currency;
+    if (dayFromHours) {
+      const hours = collected.filter((c) => c.grain === "hour");
+      const byCampaign = new Map<string, typeof hours>();
+      for (const h of hours) byCampaign.set(h.row.entityId, [...(byCampaign.get(h.row.entityId) ?? []), h]);
+      for (const [entityId, list] of byCampaign) {
+        const sumMoney = (pick: (r: DailyMetricRow) => string | null | undefined) => {
+          const vals = list.map((x) => pick(x.row)).filter((v): v is string => v !== null && v !== undefined);
+          return vals.length === 0 ? null : minorToDecimal(vals.reduce((a, v) => a + decimalToMinor(v, currency), 0n), currency);
+        };
+        const sumInt = (pick: (r: DailyMetricRow) => number | null) => {
+          const vals = list.map((x) => pick(x.row)).filter((v): v is number => v !== null);
+          return vals.length === 0 ? null : vals.reduce((a, v) => a + v, 0);
+        };
+        const conv = list.map((x) => x.row.conversions).filter((v): v is string => v !== null);
+        collected.push({
+          grain: "day",
+          payloadId: list[0]!.payloadId,
+          row: {
+            level: "campaign", entityId, entityName: list[0]!.row.entityName, date: args.day,
+            spend: sumMoney((r) => r.spend), impressions: sumInt((r) => r.impressions), clicks: sumInt((r) => r.clicks),
+            conversions: conv.length === 0 ? null : String(conv.reduce((a, v) => a + Number(v), 0)),
+            purchaseValue: sumMoney((r) => r.purchaseValue),
+          },
+        });
+      }
+      if (!args.grains.includes("hour")) collected.splice(0, collected.length, ...collected.filter((c) => c.grain === "day"));
+    }
     const minor = (v: string | null) => (v === null ? null : decimalToMinor(v, currency).toString());
     const rows = await db.transaction(async (q) => {
       await q("delete from public.metric_intraday where ad_account_id = $1 and day = $2 and grain = any($3::text[])",
@@ -128,3 +158,12 @@ export async function refreshIntraday(
     return { status: "failed", errorCode: code };
   }
 }
+
+/** 12345n SAR -> "123.45" (exact, for re-entering a summed amount into the same path as platform values). */
+function minorToDecimal(v: bigint, currency: string): string {
+  const digits = minorUnitDigits(currency);
+  if (digits === 0) return v.toString();
+  const t = v.toString().padStart(digits + 1, "0");
+  return `${t.slice(0, -digits)}.${t.slice(-digits)}`;
+}
+

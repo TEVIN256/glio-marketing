@@ -31,7 +31,7 @@ describe("store day figures", () => {
   it("refuses to guess: mixed currency or a missing total is an error; an empty day is zero", () => {
     expect(() => aggregateStoreDay([o("1"), o("2", { currency_code: "USD" })], "SAR")).toThrow(/USD/);
     expect(() => aggregateStoreDay([o("1", { order_total: null })], "SAR")).toThrow(/no total/);
-    expect(() => aggregateStoreDay([o("1", { order_total: "1.005" })], "SAR")).toThrow(/precision/);
+    expect(() => aggregateStoreDay([o("1", { order_total: "1.005" })], "SAR")).toThrow(/isn.t a SAR amount/);
     expect(aggregateStoreDay([], "SAR")).toMatchObject({ orders: 0, grossMinor: 0n, netMinor: 0n });
     expect(aggregateStoreDay([], null)).toBeNull();
   });
@@ -186,5 +186,15 @@ describe("Zid store connection and sync", () => {
     await deleteClientData({ db: exec, secrets, revoke: async (t) => { revoked.push(t); } }, { workspaceId: wsId, clientId: otherClientId, deletedBy: owner });
     expect(secrets.has(ref)).toBe(false);
     expect(revoked).toEqual([]);
+  });
+});
+
+import { storeAmountToMinor } from "../src/index.ts";
+describe("store order totals", () => {
+  it("reads float noise as Zid's displayed amount, but refuses a real sub-halala amount", () => {
+    expect(storeAmountToMinor("124.15", "SAR", "1")).toBe(12415n);
+    expect(storeAmountToMinor("124.1499994817", "SAR", "1")).toBe(12415n);
+    expect(storeAmountToMinor("99.9900000001", "SAR", "1")).toBe(9999n);
+    expect(() => storeAmountToMinor("10.005", "SAR", "7")).toThrow(/isn't a SAR amount/);
   });
 });

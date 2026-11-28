@@ -1,5 +1,5 @@
 import { PlatformError, type RedactedOrder, ZID_ORDERS_ENDPOINT, type ZidConnector, type ZidStore, type ZidTokens, utcOffsetFor } from "@glio/connectors";
-import { addDays, decimalToMinor, sha256OfJson } from "@glio/core";
+import { MoneyError, addDays, decimalToMinor, minorUnitDigits, sha256OfJson } from "@glio/core";
 import { withRetry, defaultRetry, type RetryOptions } from "./retry.ts";
 import type { SecretStore } from "./secrets.ts";
 import type { SqlExecutor } from "./sql.ts";
@@ -55,7 +55,7 @@ export function aggregateStoreDay(orders: RedactedOrder[], fallbackCurrency: str
       throw new PlatformError(`Order ${o.id} is in ${o.currency_code}, the store reports in ${currency}`, "zid", "ZID_MIXED_CURRENCY", false);
     }
     if (o.order_total === null) throw new PlatformError(`Order ${o.id} has no total`, "zid", "ZID_MISSING_TOTAL", false);
-    const total = decimalToMinor(o.order_total, currency);
+    const total = storeAmountToMinor(o.order_total, currency, o.id);
     f.orders += 1;
     f.grossMinor += total;
     if (payment === "refunded" || status === "reversed") {
@@ -67,6 +67,28 @@ export function aggregateStoreDay(orders: RedactedOrder[], fallbackCurrency: str
   }
   f.netMinor = f.grossMinor - f.refundedMinor;
   return f;
+}
+
+/**
+ * An order total in minor units. Zid sends totals as strings or as JSON numbers, and numbers can
+ * carry binary floating-point noise (its docs show 124.1499994817 for 124.15). Noise is a
+ * difference below a thousandth of a minor unit and is read as the amount Zid itself displays
+ * (order_total_string); a genuine sub-halala amount is still refused (STORE_BAD_AMOUNT), never rounded.
+ */
+export function storeAmountToMinor(value: string, currency: string, orderId: string): bigint {
+  try {
+    return decimalToMinor(value, currency);
+  } catch (err) {
+    if (!(err instanceof MoneyError)) throw err;
+    const digits = minorUnitDigits(currency);
+    const n = Number(value);
+    if (Number.isFinite(n) && n >= 0) {
+      const scaled = n * 10 ** digits;
+      const nearest = Math.round(scaled);
+      if (Math.abs(scaled - nearest) < 0.001 && Number.isSafeInteger(nearest)) return BigInt(nearest);
+    }
+    throw new PlatformError(`Order ${orderId}: total "${value}" isn't a ${currency} amount`, "zid", "STORE_BAD_AMOUNT", false);
+  }
 }
 
 /** The token bundle kept in the secret store (Vault) as JSON. Never in a table, never logged. */
@@ -203,7 +225,12 @@ async function loadConnection(db: SqlExecutor, connectionId: string): Promise<Co
 }
 
 async function markFailure(db: SqlExecutor, connectionId: string, err: unknown): Promise<void> {
-  const code = err instanceof PlatformError ? err.code : "STORE_SYNC_FAILED";
+  // Name the failure: platform codes as they are; database errors by their SQLSTATE; amounts and others by kind.
+  const raw = (err as { code?: unknown })?.code;
+  const code = err instanceof PlatformError ? err.code
+    : err instanceof MoneyError ? "STORE_BAD_AMOUNT"
+    : typeof raw === "string" && /^[A-Z0-9_]{2,40}$/.test(raw) ? `STORE_DB_${raw}`
+    : `STORE_SYNC_FAILED_${(err as Error)?.name ?? "UNKNOWN"}`.slice(0, 60);
   const reauth = code === "ZID_UNAUTHORIZED" || code === "ZID_TOKEN_FAILED";
   await db.query(
     `update public.store_connections set last_error_code = $2, status = case when $3 then 'needs_reauth' else status end where id = $1`,

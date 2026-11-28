@@ -117,7 +117,11 @@ export class ZidConnector {
       throw new PlatformError("Could not reach Zid's sign-in service", "zid", "ZID_NETWORK", true);
     }
     const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-    if (res.status !== 200 || !body) throw statusError(res.status, "ZID_TOKEN_FAILED");
+    if (res.status === 429 || res.status >= 500) throw statusError(res.status, "ZID_TOKEN_FAILED");
+    if (res.status !== 200 || !body) {
+      // The token endpoint refuses wrong app keys / redirect URI, or a used/expired code: never the store's fault.
+      throw new PlatformError(`Zid's token endpoint refused the request (HTTP ${res.status})`, "zid", "ZID_TOKEN_FAILED", false);
+    }
     const authorization = str(body.authorization);
     const managerToken = str(body.access_token);
     const refreshToken = str(body.refresh_token);
@@ -191,8 +195,17 @@ export class ZidConnector {
     } catch {
       throw new PlatformError("Could not reach Zid", "zid", "ZID_NETWORK", true);
     }
-    if (res.status !== 200) throw statusError(res.status, "ZID_HTTP_ERROR");
     const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    if (res.status !== 200) {
+      // Zid: a 401 whose message mentions a scope = the app lacks that permission (refreshing won't help).
+      const text = JSON.stringify(body ?? {}).toLowerCase();
+      if ((res.status === 401 || res.status === 403) && (text.includes("scope") || text.includes("permission"))) {
+        throw new PlatformError(`Zid: the app lacks the permission for ${path}`, "zid", "ZID_SCOPE_MISSING", false);
+      }
+      const e = statusError(res.status, "ZID_HTTP_ERROR");
+      e.message = `${e.message} (${path})`;
+      throw e;
+    }
     if (!body || typeof body !== "object") throw new PlatformError("Zid returned an unreadable response", "zid", "ZID_BAD_RESPONSE", true);
     return body;
   }

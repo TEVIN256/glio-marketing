@@ -84,3 +84,19 @@ describe("Zid store and orders", () => {
     expect(utcOffsetFor("UTC", "2026-06-01")).toBe("+0000");
   });
 });
+
+describe("Zid error codes say what to fix", () => {
+  it("a refused token request is about the app keys, a scope 401 is about permissions", async () => {
+    const tokenRefused: FetchLike = async () => ({ status: 401, json: async () => ({ error: "invalid_client", message: "Client authentication failed" }) });
+    await expect(new ZidConnector({ fetch: tokenRefused }).exchangeCode({ clientId: "1", clientSecret: "s", redirectUri: "u", code: "c" }))
+      .rejects.toMatchObject({ code: "ZID_TOKEN_FAILED" });
+    const scope401: FetchLike = async () => ({ status: 401, json: async () => ({ status: "error", message: { description: "The token is missing the required scope" } }) });
+    await expect(new ZidConnector({ fetch: scope401 }).getStore({ authorization: "a", managerToken: "m", refreshToken: "r", expiresIn: null }))
+      .rejects.toMatchObject({ code: "ZID_SCOPE_MISSING" });
+    const plain401: FetchLike = async () => ({ status: 401, json: async () => ({}) });
+    const e = await new ZidConnector({ fetch: plain401 }).getStore({ authorization: "a", managerToken: "m", refreshToken: "r", expiresIn: null }).catch((x) => x);
+    expect(e).toMatchObject({ code: "ZID_UNAUTHORIZED" });
+    expect(e.message).toContain("/managers/account/store");
+  });
+});
+

@@ -65,6 +65,12 @@ export interface RedactedOrder {
   order_total: string | null;
   /** Zid's own formatted total, e.g. "110.00 SAR" (what the merchant sees). */
   order_total_string: string | null;
+  /**
+   * What the store actually charged, when the customer shopped in another display currency
+   * (WAKE UP: order shown as 18.345 KWD, "Amount to pay" 220.80 SAR). Raw and formatted.
+   */
+  transaction_amount: string | null;
+  transaction_amount_string: string | null;
   currency_code: string | null;
   source: string | null;
 }
@@ -224,6 +230,8 @@ export function redactOrder(o: Record<string, unknown>): RedactedOrder {
     payment_status: str(o.payment_status),
     order_total: typeof total === "number" || typeof total === "string" ? String(total) : null,
     order_total_string: str(o.order_total_string),
+    transaction_amount: typeof o.transaction_amount === "number" || typeof o.transaction_amount === "string" ? String(o.transaction_amount) : null,
+    transaction_amount_string: str(o.transaction_amount_string),
     currency_code: str(o.currency_code),
     source: str(o.source),
   };

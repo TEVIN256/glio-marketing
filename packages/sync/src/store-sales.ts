@@ -51,11 +51,18 @@ export function aggregateStoreDay(orders: RedactedOrder[], fallbackCurrency: str
       f.cancelledOrders += 1;
       continue;
     }
+    let total: bigint;
     if (o.currency_code && o.currency_code.toUpperCase() !== currency) {
-      throw new PlatformError(`Order ${o.id} is in ${o.currency_code}, the store reports in ${currency}`, "zid", "ZID_MIXED_CURRENCY", false);
+      // Shown to the customer in another currency (e.g. KWD): count what the store actually charged,
+      // in the store's currency, as Zid states it. Never converted by GLIO.
+      if (o.transaction_amount === null || !mentionsCurrency(o.transaction_amount_string, currency)) {
+        throw new PlatformError(`Order ${o.id} is in ${o.currency_code}, the store reports in ${currency}`, "zid", "ZID_MIXED_CURRENCY", false);
+      }
+      total = storeAmountToMinor(o.transaction_amount, currency, o.id, o.transaction_amount_string);
+    } else {
+      if (o.order_total === null) throw new PlatformError(`Order ${o.id} has no total`, "zid", "ZID_MISSING_TOTAL", false);
+      total = storeAmountToMinor(o.order_total, currency, o.id, o.order_total_string);
     }
-    if (o.order_total === null) throw new PlatformError(`Order ${o.id} has no total`, "zid", "ZID_MISSING_TOTAL", false);
-    const total = storeAmountToMinor(o.order_total, currency, o.id, o.order_total_string);
     f.orders += 1;
     f.grossMinor += total;
     if (payment === "refunded" || status === "reversed") {
@@ -104,6 +111,13 @@ export function storeAmountToMinor(value: string, currency: string, orderId: str
   const nearest = Math.round(scaled);
   if (Math.abs(scaled - nearest) < 0.001 && Number.isSafeInteger(nearest)) return BigInt(nearest);
   throw refuse();
+}
+
+/** True when Zid's formatted amount names the currency (code, or for SAR its Arabic forms and symbols). */
+function mentionsCurrency(text: string | null, currency: string): boolean {
+  if (!text) return false;
+  if (text.toUpperCase().includes(currency)) return true;
+  return currency === "SAR" && /ر\.?\s?س|﷼|\u20C1/.test(text);
 }
 
 /** The token bundle kept in the secret store (Vault) as JSON. Never in a table, never logged. */

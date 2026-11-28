@@ -8,7 +8,7 @@ import {
 import { zidOrder } from "../../connectors/test/fixtures/zid-orders.ts";
 
 const o = (id: string, over: Partial<RedactedOrder> = {}): RedactedOrder => ({
-  id, created_at: "2026-01-01 10:00:00", status: "new", payment_status: "paid", order_total: "100.00", order_total_string: null, currency_code: "SAR", source: "Store", ...over,
+  id, created_at: "2026-01-01 10:00:00", status: "new", payment_status: "paid", order_total: "100.00", order_total_string: null, transaction_amount: null, transaction_amount_string: null, currency_code: "SAR", source: "Store", ...over,
 });
 
 describe("store day figures", () => {
@@ -30,6 +30,11 @@ describe("store day figures", () => {
 
   it("refuses to guess: mixed currency or a missing total is an error; an empty day is zero", () => {
     expect(() => aggregateStoreDay([o("1"), o("2", { currency_code: "USD" })], "SAR")).toThrow(/USD/);
+    // WAKE UP's real order 502481391: shown as 18.345 KWD, the store charged 220.80 SAR.
+    const kwd = o("2", { currency_code: "KWD", order_total: "18.345", order_total_string: "18.345 KWD", transaction_amount: "220.8", transaction_amount_string: "220.80 SAR" });
+    expect(aggregateStoreDay([o("1"), kwd], "SAR")).toMatchObject({ orders: 2, grossMinor: 32080n });
+    expect(aggregateStoreDay([{ ...kwd, transaction_amount_string: "220.80 ر.س" }], "SAR")).toMatchObject({ grossMinor: 22080n });
+    expect(() => aggregateStoreDay([{ ...kwd, transaction_amount_string: "18.345 KWD" }], "SAR")).toThrow(/KWD/); // charged in KWD: not counted as SAR
     expect(() => aggregateStoreDay([o("1", { order_total: null })], "SAR")).toThrow(/no total/);
     expect(() => aggregateStoreDay([o("1", { order_total: "1.005" })], "SAR")).toThrow(/isn.t a SAR amount/);
     expect(aggregateStoreDay([], "SAR")).toMatchObject({ orders: 0, grossMinor: 0n, netMinor: 0n });

@@ -25,6 +25,7 @@ export const maxDuration = 60;
  * The code and tokens are never logged, stored in tables, or shown.
  */
 export async function GET(request: NextRequest) {
+  const startedAt = Date.now();
   const params = request.nextUrl.searchParams;
   const pending = readPendingConnection(request.cookies.get(ZID_OAUTH_COOKIE)?.value, params.get("state"));
   const go = (path: string) => {
@@ -64,8 +65,9 @@ export async function GET(request: NextRequest) {
     connected = true;
     console.info(JSON.stringify({ event: "zid_connected", client: pending.client }));
     const period = presetPeriod("30d", todayIn("Asia/Riyadh"));
-    await syncClientStore(db, pending.ws, pending.client, period.from, period.to);
-    return go(`${base}?st=connected#store`);
+    // Leave headroom under maxDuration (60 s) for the token exchange already done and the redirect.
+    const r = await syncClientStore(db, pending.ws, pending.client, period.from, period.to, Math.max(5_000, 45_000 - (Date.now() - startedAt)));
+    return go(`${base}?st=connected${r.complete ? "" : `&sd=${r.days}&sr=${r.remaining}`}#store`);
   } catch (err) {
     const d = describeError(err);
     console.error(JSON.stringify({ event: connected ? "zid_first_sync_failed" : "zid_connect_failed", client: pending.client, code: d.code, error: d.message }));

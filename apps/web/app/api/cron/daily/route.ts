@@ -52,13 +52,13 @@ export async function GET(request: NextRequest) {
   result.refreshed = refreshed;
 
   // 1b. Store sales (Zid): the last 7 days, so later cancellations and refunds are picked up.
-  const stores: Array<{ client: string; ok: boolean; code?: string }> = [];
+  const stores: Array<{ client: string; ok: boolean; code?: string; remaining?: number }> = [];
   if (env.zidConfigured()) {
     const rows = await db.query("select workspace_id, client_id from public.store_connections where platform = 'zid' and status = 'active'");
     for (const s of rows) {
       try {
-        await syncClientStore(db, s.workspace_id, s.client_id, addDays(yesterday, -6), yesterday);
-        stores.push({ client: s.client_id, ok: true });
+        const r = await syncClientStore(db, s.workspace_id, s.client_id, addDays(yesterday, -6), yesterday, 15_000);
+        stores.push({ client: s.client_id, ok: true, ...(r.complete ? {} : { remaining: r.remaining }) });
       } catch (err) {
         stores.push({ client: s.client_id, ok: false, code: describeError(err).code });
       }

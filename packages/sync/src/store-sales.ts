@@ -219,22 +219,39 @@ export interface StoreSyncDeps {
 }
 
 /**
- * Fetch and store each store day in [dateFrom, dateTo]. Each day: one order-list request per
- * 100 orders, redacted, archived (deduplicated by content), and its figures upserted.
+ * Fetch and store store days in [dateFrom, dateTo]. Each day: one order-list request per 100
+ * orders, redacted, archived (deduplicated by content), and its figures upserted.
+ *
+ * Order: days with no figures yet first, then the others; newest first within each group, so the
+ * recent days are filled before older ones. With `deadlineAt` (epoch ms) it stops cleanly before
+ * starting a day after the deadline (a busy store needs ~1 request per 100 orders per day, and Zid
+ * allows 60 a minute) and reports `complete: false`; calling again continues with what is missing.
  */
 export async function syncStoreSales(
   deps: StoreSyncDeps,
-  args: { connectionId: string; dateFrom: string; dateTo: string },
-): Promise<{ days: number; orders: number }> {
+  args: { connectionId: string; dateFrom: string; dateTo: string; deadlineAt?: number; now?: () => number },
+): Promise<{ days: number; orders: number; complete: boolean; remaining: number }> {
   if (args.dateTo < args.dateFrom) throw new Error("dateTo is before dateFrom");
   const c = await loadConnection(deps.db, args.connectionId);
   const tokens = unpackTokens(await deps.secrets.get(c.secret_ref));
   const tz = c.timezone ?? STORE_DEFAULT_TIMEZONE;
+  const now = args.now ?? Date.now;
+  const all: string[] = [];
+  for (let day = args.dateTo; day >= args.dateFrom; day = addDays(day, -1)) {
+    all.push(day);
+    if (all.length > STORE_MAX_DAYS) throw new Error(`At most ${STORE_MAX_DAYS} days per store sync`);
+  }
+  const have = new Set((await deps.db.query(
+    "select date::text as d from public.store_sales_daily where connection_id = $1 and date between $2 and $3",
+    [c.id, args.dateFrom, args.dateTo],
+  )).map((r) => r.d as string));
+  const queue = [...all.filter((d) => !have.has(d)), ...all.filter((d) => have.has(d))];
   let days = 0;
   let orders = 0;
   try {
-    for (let day = args.dateFrom; day <= args.dateTo; day = addDays(day, 1)) {
-      if (++days > STORE_MAX_DAYS) throw new Error(`At most ${STORE_MAX_DAYS} days per store sync`);
+    for (const day of queue) {
+      if (args.deadlineAt !== undefined && now() >= args.deadlineAt) break;
+      days++;
       const result = await withRetry(() => deps.connector.ordersForDay(tokens, day, utcOffsetFor(tz, day)), deps.retry ?? defaultRetry);
       const figures = aggregateStoreDay(result.orders, c.currency);
       if (!figures) continue;
@@ -274,7 +291,7 @@ export async function syncStoreSales(
     "update public.store_connections set last_synced_at = now(), last_error_code = null, status = 'active' where id = $1",
     [c.id],
   );
-  return { days, orders };
+  return { days, orders, complete: days === queue.length, remaining: queue.length - days };
 }
 
 /**

@@ -177,8 +177,13 @@ export default async function ClientDashboard({
         </p>
       )}
       {q.tt === "synced" && <p className="notice" role="status">{t.tiktokSynced}</p>}
-      {q.st === "connected" && <p className="notice" role="status">{t.storeConnected}</p>}
-      {q.st === "synced" && <p className="notice" role="status">{t.storeSynced}</p>}
+      {q.st === "connected" && !q.sr && <p className="notice" role="status">{t.storeConnected}</p>}
+      {q.st === "synced" && !q.sr && <p className="notice" role="status">{t.storeSynced}</p>}
+      {(q.st === "connected" || q.st === "synced") && q.sr && (
+        <p className="notice warn" role="status">
+          {t.storePartialSync.replace("{n}", String(Number(q.sd) || 0)).replace("{m}", String(Number(q.sr) || 0))}
+        </p>
+      )}
       {q.st === "disconnected" && <p className="notice" role="status">{t.storeDisconnected}</p>}
       {q.tt === "cancelled" && <p className="notice" role="status">{t.tiktokConnectCancelled}</p>}
       {q.pm === "saved" && <p className="notice" role="status">{t.marginSaved}</p>}

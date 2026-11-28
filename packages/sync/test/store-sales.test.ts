@@ -104,8 +104,9 @@ describe("Zid store connection and sync", () => {
   });
 
   it("syncs each day with Riyadh boundaries; stores no personal data; re-running changes nothing", async () => {
-    expect(await syncStoreSales(deps(), { connectionId, dateFrom: "2026-01-01", dateTo: "2026-01-02" })).toEqual({ days: 2, orders: 4 });
-    expect(new URL(calls[0]!).searchParams.get("date_from")).toBe("2026-01-01T00:00:00.000+0300");
+    expect(await syncStoreSales(deps(), { connectionId, dateFrom: "2026-01-01", dateTo: "2026-01-02" })).toEqual({ days: 2, orders: 4, complete: true, remaining: 0 });
+    expect(new URL(calls[0]!).searchParams.get("date_from")).toBe("2026-01-02T00:00:00.000+0300"); // newest first
+    expect(new URL(calls[1]!).searchParams.get("date_from")).toBe("2026-01-01T00:00:00.000+0300");
     const rows = await exec.query(
       `select date::text, orders, gross_sales_minor::text as gross, cancelled_orders, refunded_minor::text as refunded, net_sales_minor::text as net
        from store_sales_daily where connection_id = $1 order by date`, [connectionId]);
@@ -123,6 +124,23 @@ describe("Zid store connection and sync", () => {
     expect((await exec.query("select count(*)::int as n from store_payloads"))[0]!.n).toBe(nPayloads);
   });
 
+  it("within a time budget: missing days first, newest first, then continues where it stopped", async () => {
+    ordersByDay["2026-01-05"] = [zidOrder(50)];
+    ordersByDay["2026-01-06"] = [zidOrder(60)];
+    calls = [];
+    let t = 0;
+    const now = () => t++; // each check advances the clock by 1
+    // Budget allows exactly one day: the newest MISSING day (01-06), not an already-synced one.
+    const first = await syncStoreSales(deps(), { connectionId, dateFrom: "2026-01-01", dateTo: "2026-01-06", deadlineAt: 1, now });
+    expect(first).toMatchObject({ days: 1, complete: false, remaining: 5 });
+    expect(new URL(calls[0]!).searchParams.get("date_from")).toBe("2026-01-06T00:00:00.000+0300");
+    const second = await syncStoreSales(deps(), { connectionId, dateFrom: "2026-01-01", dateTo: "2026-01-06" });
+    expect(second.complete).toBe(true);
+    expect(new URL(calls[1]!).searchParams.get("date_from")).toBe("2026-01-05T00:00:00.000+0300"); // still-missing day before synced ones
+    const dates = (await exec.query("select date::text as d from store_sales_daily where connection_id = $1 order by date", [connectionId])).map((r) => r.d);
+    expect(dates).toEqual(["2026-01-01", "2026-01-02", "2026-01-03", "2026-01-04", "2026-01-05", "2026-01-06"]);
+  });
+
   it("a later cancellation updates the day on the next sync", async () => {
     ordersByDay["2026-01-01"] = [zidOrder(1), zidOrder(2, { order_total: "250.50", order_status: { name: "x", code: "cancelled" } })];
     await syncStoreSales(deps(), { connectionId, dateFrom: "2026-01-01", dateTo: "2026-01-01" });
@@ -132,12 +150,12 @@ describe("Zid store connection and sync", () => {
 
   it("a refused sign-in marks the store as needing to reconnect, and writes nothing", async () => {
     status = 401;
-    await expect(syncStoreSales(deps(), { connectionId, dateFrom: "2026-01-03", dateTo: "2026-01-03" })).rejects.toMatchObject({ code: "ZID_UNAUTHORIZED" });
+    await expect(syncStoreSales(deps(), { connectionId, dateFrom: "2026-01-08", dateTo: "2026-01-08" })).rejects.toMatchObject({ code: "ZID_UNAUTHORIZED" });
     const [c] = await exec.query("select status, last_error_code from store_connections where id = $1", [connectionId]);
     expect(c).toEqual({ status: "needs_reauth", last_error_code: "ZID_UNAUTHORIZED" });
-    expect((await exec.query("select count(*)::int as n from store_sales_daily where date = '2026-01-03'"))[0]!.n).toBe(0);
+    expect((await exec.query("select count(*)::int as n from store_sales_daily where date = '2026-01-08'"))[0]!.n).toBe(0);
     status = 200;
-    await syncStoreSales(deps(), { connectionId, dateFrom: "2026-01-03", dateTo: "2026-01-03" });
+    await syncStoreSales(deps(), { connectionId, dateFrom: "2026-01-08", dateTo: "2026-01-08" });
     expect((await exec.query("select status from store_connections where id = $1", [connectionId]))[0]!.status).toBe("active");
   });
 

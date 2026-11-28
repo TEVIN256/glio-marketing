@@ -364,15 +364,19 @@ export async function syncStore(formData: FormData) {
   const access = await clientAccess(ws, client);
   if (!access.canManage) redirect(`${base}?e=forbidden#store`);
   let failure: string | null = null;
+  let partial = "";
   try {
-    if ((await syncClientStore(serverDb(), ws, client, from, to)) === 0) failure = "STORE_NOT_FOUND";
+    // The client page's maxDuration is 30 s: sync for up to 20 s, missing days first.
+    const r = await syncClientStore(serverDb(), ws, client, from, to, 20_000);
+    if (r.stores === 0) failure = "STORE_NOT_FOUND";
+    else if (!r.complete) partial = `&sd=${r.days}&sr=${r.remaining}`;
   } catch (err) {
     const d = describeError(err);
     failure = d.code;
     console.error(JSON.stringify({ event: "store_sync_failed", client, code: d.code, error: d.message }));
   }
   redirect(failure ? `${base}?from=${from}&to=${to}&e=store&code=${encodeURIComponent(failure)}#store`
-    : `${base}?from=${from}&to=${to}&st=synced#store`);
+    : `${base}?from=${from}&to=${to}&st=synced${partial}#store`);
 }
 
 /** Disconnect the client's store: its sales are deleted and its tokens removed from Vault. Owners/managers. */

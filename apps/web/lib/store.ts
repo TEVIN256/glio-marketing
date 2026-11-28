@@ -39,13 +39,29 @@ export interface StoreView {
   tracking: TrackingVerdict;
 }
 
-/** Sync (and, when due, refresh the tokens of) the client's Zid store for a period. Returns 0 when none is connected. */
-export async function syncClientStore(db: SqlExecutor, ws: string, client: string, from: string, to: string): Promise<number> {
+export interface StoreSyncOutcome {
+  /** 0 = no store connected (or Zid not configured). */
+  stores: number;
+  /** False when the time budget ran out first; the next sync continues with the missing days. */
+  complete: boolean;
+  days: number;
+  remaining: number;
+}
+
+/**
+ * Sync (and, when due, refresh the tokens of) the client's Zid store for a period, within a time
+ * budget: missing days first, newest first (a busy store needs ~1 Zid request per 100 orders per
+ * day, at most 60 a minute), so repeated syncs fill the period in.
+ */
+export async function syncClientStore(
+  db: SqlExecutor, ws: string, client: string, from: string, to: string, budgetMs = 20_000,
+): Promise<StoreSyncOutcome> {
+  const deadlineAt = Date.now() + budgetMs;
   const [c] = await db.query(
     "select id from public.store_connections where workspace_id = $1 and client_id = $2 and platform = 'zid'",
     [ws, client],
   );
-  if (!c || !env.zidConfigured()) return 0;
+  if (!c || !env.zidConfigured()) return { stores: 0, complete: true, days: 0, remaining: 0 };
   const secrets = new VaultSecretStore(db);
   const connector = new ZidConnector();
   await refreshStoreTokensIfDue({
@@ -55,8 +71,12 @@ export async function syncClientStore(db: SqlExecutor, ws: string, client: strin
     }),
   }, { connectionId: c.id });
   const earliest = addDays(to, -(STORE_MAX_DAYS - 1));
-  await syncStoreSales({ db, secrets, connector }, { connectionId: c.id, dateFrom: from < earliest ? earliest : from, dateTo: to });
-  return 1;
+  const r = await syncStoreSales(
+    // Short retries: a long back-off would eat the time budget; the next sync picks up what's left.
+    { db, secrets, connector, retry: { attempts: 3, baseDelayMs: 1_000, maxDelayMs: 4_000, sleep: (ms) => new Promise((res) => setTimeout(res, ms)) } },
+    { connectionId: c.id, dateFrom: from < earliest ? earliest : from, dateTo: to, deadlineAt },
+  );
+  return { stores: 1, complete: r.complete, days: r.days, remaining: r.remaining };
 }
 
 /**

@@ -246,7 +246,8 @@ export default async function ClientDashboard({
             {env.demoMode() && access.canManage && (
               <button className="secondary" type="submit" formAction={loadDemoData} title={t.demoNote}>{t.demoData}</button>
             )}
-            {access.canManage && (
+            {/* Only offered once the client has report recipients (else it can only fail with NO_RECIPIENTS). */}
+            {access.canManage && ((schedule?.recipients as string[] | undefined)?.length ?? 0) > 0 && (
               <button className="secondary" type="submit" formAction={sendReportNow}>{t.emailSendNow}</button>
             )}
             <button type="submit">{t.generateReport}</button>

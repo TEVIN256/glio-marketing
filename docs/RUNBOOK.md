@@ -172,7 +172,9 @@ If Zid instead sends you to `/integrations/zid/start` (e.g. after activating the
 
 Daily store job (`/api/cron/stores`, 05:30 UTC = 08:30 Riyadh, separate from the main daily job): refreshes the store's tokens when older than 30 days (Zid's refresh token lives 1 year) and syncs the last 30 days within ~50 s, missing days first, then the others newest first (later cancellations and refunds). A busy store fills in over a few runs or presses of "Sync store sales" (45 s each). A refused sign-in (app uninstalled) marks the store "needs reconnecting".
 
-**First real connection (WAKE UP, 2026-11-28):** connected; scopes had to be Store Core Details + Orders (not Store Business Details); raw totals carry residue (e.g. `110.00009950243000`), handled via Zid's displayed total (ADR-039 amendment 2). First 3 days: 854 orders, SAR 101,569.74 net, 2 cancelled. Comparison with Zid's own report: pending.
+**First real connection (WAKE UP, 2026-11-28):** connected; scopes had to be Store Core Details + Orders (not Store Business Details); raw totals carry residue (e.g. `110.00009950243000`), handled via Zid's displayed total (ADR-039 amendment 2). First 3 days: 854 orders, SAR 101,569.74 net, 2 cancelled. Orders displayed in another currency (e.g. KWD) are counted at the SAR amount the store charged (ADR-039 amendment 3).
+
+**Verified against Zid's own dashboard (2026-11-28), 29 Oct – 27 Nov 2026:** orders 4,541 (Zid) vs 4,541 (GLIO), exact; total sales after discount incl. VAT SAR 541,203.85 (Zid) vs 541,203.55 (GLIO), a SAR 0.30 difference (0.00006%, sub-halala residue in Zid's own sum). Day boundaries (Asia/Riyadh) and the cancelled-order rule match. GLIO reported SAR 0.00 refunded for the period: to confirm whether Zid records refunds only as return (reverse) orders, which GLIO doesn't read yet.
 
 ## Profitability (break-even ROAS)
 

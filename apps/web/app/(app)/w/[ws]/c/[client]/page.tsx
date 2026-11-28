@@ -416,7 +416,7 @@ export default async function ClientDashboard({
                   {snapshots.slice(1).map((s) => (
                     <li key={s.id}>
                       <a href={`${base}/r/${s.id}`}><span className="num">{s.date_from} → {s.date_to}</span></a>
-                      <span className="muted"> · {t.createdAt} <span className="num">{new Date(s.created_at).toISOString().slice(0, 16).replace("T", " ")}</span></span>
+                      <span className="muted"> · {t.createdAt} <span className="num">{riyadhDateTime(s.created_at)}</span></span>
                     </li>
                   ))}
                 </ul>
@@ -738,7 +738,7 @@ export default async function ClientDashboard({
                         {d.status === "sent" ? t.deliverySent : `${t.deliveryFailed}${d.error_code ? ` (${d.error_code})` : ""}`}
                       </span>
                     </td>
-                    <td className="n"><span className="num muted">{new Date(d.created_at).toISOString().slice(0, 16).replace("T", " ")}</span></td>
+                    <td className="n"><span className="num muted">{riyadhDateTime(d.created_at)}</span></td>
                   </tr>
                 ))}
               </tbody>

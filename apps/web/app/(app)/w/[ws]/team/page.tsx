@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { riyadhDateTime } from "@/lib/sync-status";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/app/PageHeader";
 import { ERROR_HINTS } from "@/lib/errors";
@@ -8,7 +9,7 @@ import { serverDb } from "@/lib/server-db";
 import { requireUser } from "@/lib/supabase/server";
 import { changeRole, inviteMember, removeMember, revokeInvite, deleteWorkspace } from "./actions";
 
-const fmt = (iso: string) => new Date(iso).toISOString().slice(0, 16).replace("T", " ");
+const fmt = (iso: string) => riyadhDateTime(iso);
 
 /** The workspace team: members and roles (owners/managers), invites and changes (owners only). */
 export default async function TeamPage({

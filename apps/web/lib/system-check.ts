@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { tiktokApi } from "@glio/connectors";
 import { type SqlExecutor, VaultSecretStore } from "@glio/sync";
 import { env } from "./env";
+import { riyadhDateTime } from "./sync-status";
 import { describeError } from "./errors";
 
 /**
@@ -131,7 +132,7 @@ export async function databaseChecks(db: SqlExecutor): Promise<Check[]> {
     const r = await db.query(sql);
     const n = r.length;
     rows.push({ group: "Recent failures (7 days)", name, status: n ? "warn" : "ok",
-      detail: n ? r.map((x) => `${String(x.at).slice(0, 16).replace("T", " ")} ${x.code ?? ""}`.trim()).slice(0, 5).join(" · ") : "none" });
+      detail: n ? r.map((x) => `${riyadhDateTime(String(x.at))} ${x.code ?? ""}`.trim()).slice(0, 5).join(" · ") : "none" });
   };
   await recent("Data syncs", `select started_at as at, error_code as code from public.sync_runs
     where kind <> 'intraday' and status = 'failed' and started_at > now() - interval '7 days' order by started_at desc limit 20`);

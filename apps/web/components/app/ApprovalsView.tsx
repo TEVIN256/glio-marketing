@@ -1,4 +1,5 @@
 import { decodeSkipped, describeChange, describeReason, describeState, isSuggestion } from "@/lib/approvals";
+import { riyadhDateTime } from "@/lib/sync-status";
 import { isolateNumbers } from "@/components/ReportView";
 import { ERROR_HINTS } from "@/lib/errors";
 import type { Dict, Lang } from "@/lib/i18n";
@@ -6,7 +7,7 @@ import { PageHeader } from "./PageHeader";
 import { checkSuggestions, decideApproval, saveNotifySetting, undoChange } from "@/app/(app)/w/[ws]/approvals/actions";
 
 const UNDO_DAYS = 30;
-const fmtTime = (iso: string) => new Date(iso).toISOString().slice(0, 16).replace("T", " ");
+const fmtTime = (iso: string) => riyadhDateTime(iso);
 
 export interface ApprovalListRow {
   id: string; client_id: string; kind: string; payload: Record<string, unknown> | null; status: string;

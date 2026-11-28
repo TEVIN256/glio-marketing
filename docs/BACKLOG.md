@@ -5,10 +5,10 @@ When an item is built, move its outcome to `DECISIONS.md` (ADR) and `RUNBOOK.md`
 
 ## Next
 
-### Zid: first real connection (built 2026-11-27, ADR-039)
+### Zid follow-ups (store sales live and verified on WAKE UP, 2026-11-28, ADR-039)
 
-- Owner: create the Private app in Zid's Partner Dashboard, add `ZID_CLIENT_ID` / `ZID_CLIENT_SECRET` in Vercel, connect WAKE UP's store (RUNBOOK "Zid store connection").
-- Then compare GLIO's daily orders and gross with Zid's dashboard for a few days (time zone of day boundaries, partial refunds).
+- When the first partial return appears, calibrate the exact refund deduction against that order (RUNBOOK).
+- A second Zid client needs per-store app keys (one private app per store) or a public App Market app.
 - Later: Salla with the same design; per-channel attribution needs UTM data Zid's order list doesn't carry.
 
 ## Later

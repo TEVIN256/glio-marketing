@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TestDb, superuser, user } from "@glio/db/test-harness";
-import { DEMO_EXTERNAL_ID, TikTokConnector, demoTikTokFetch } from "@glio/connectors";
+import { DEMO_EXTERNAL_ID, DemoCampaignWriter, TikTokConnector, demoTikTokFetch } from "@glio/connectors";
 import {
-  type Evidence, InMemorySecretStore, RULES_AGENT, type SqlExecutor, executeApproval, runSync, suggestForClient,
+  type Evidence, InMemorySecretStore, ROAS_RULES_AGENT, RULES_AGENT, type SqlExecutor, executeApproval, runSync, suggestForClient,
 } from "../src/index.ts";
 
 /**
@@ -156,6 +156,68 @@ describe("per-client suggestion settings (migration 0010)", () => {
     const [c] = await db.as(user(owner), (q) => q("select id from clients where workspace_id = $1 limit 1", [ws]));
     expect(await db.as(user(analyst), (q) => q("update suggestion_settings set step_pct = 50 where client_id = $1 returning client_id", [c!.id]))).toEqual([]);
     await expect(db.as(user(owner), (q) => q("update suggestion_settings set step_pct = 90 where client_id = $1", [c!.id]))).rejects.toThrow(/check constraint/);
+  });
+});
+
+describe("ROAS rules (ADR-044): clients with a gross margin", () => {
+  const withMargin = async (name: string, margin: number) => {
+    const r = await demoClient(name);
+    await db.as(user(owner), (q) => q("insert into client_economics (workspace_id, client_id, gross_margin_pct) values ($1, $2, $3)", [ws, r.client, margin]));
+    return r;
+  };
+  /** The demo campaigns' 7-day totals, straight from metric_daily (the oracle). */
+  const totals = async (account: string) => Object.fromEntries((await exec.query(
+    `select entity_id, sum(spend_minor)::text as spend, sum(purchase_value_minor)::text as value, sum(conversions)::text as conv
+     from metric_daily where ad_account_id = $1 and level = 'campaign' and date between $2 and $3 group by entity_id`,
+    [account, WINDOW.from, WINDOW.to])).map((r) => [r.entity_id, { spend: BigInt(r.spend), value: BigInt(r.value), conv: Number(r.conv) }]));
+
+  it("40% margin (break-even 2.5x): no cost-per-conversion rules; strong campaigns not raised unless budget-limited", async () => {
+    const { client, account } = await withMargin("Test Client ROAS1", 40);
+    const out = await suggestForClient(deps(), { clientId: client, yesterday: WINDOW.to });
+    expect(out.created.map((c) => c.rule).filter((r) => r === "cut_budget_high_cpa" || r === "raise_budget_low_cpa")).toEqual([]);
+    const t = await totals(account);
+    for (const k of out.skipped) {
+      const m = t[k.campaignId]!;
+      expect(k.detail?.breakEvenX100, k.campaignId).toBe(250);
+      if (k.reason === "not_budget_limited") expect(m.value * 4000n >= 2n * 10_000n * m.spend, k.campaignId).toBe(true);
+      if (k.reason === "roas_within_range") {
+        expect(m.value * 4000n >= 10_000n * m.spend && m.value * 4000n < 2n * 10_000n * m.spend, k.campaignId).toBe(true);
+      }
+    }
+    expect(out.skipped.some((k) => k.reason === "not_budget_limited")).toBe(true); // demo budgets are SAR 150, daily spend far below
+  });
+
+  it("a low margin (break-even 20x) cuts the campaigns below it, with ROAS and break-even in the evidence", async () => {
+    const { client, account } = await withMargin("Test Client ROAS2", 5);
+    const out = await suggestForClient(deps(), { clientId: client, yesterday: WINDOW.to });
+    const cuts = out.created.filter((c) => c.rule === "cut_budget_low_roas");
+    expect(cuts.length).toBeGreaterThan(0);
+    const t = await totals(account);
+    const rows = Object.fromEntries((await requests(client)).map((r) => [r.target_id, r]));
+    for (const c of cuts) {
+      const m = t[c.campaignId]!;
+      expect(m.value * 500n < 10_000n * m.spend, c.campaignId).toBe(true); // really below 20x
+      const r = rows[c.campaignId]!;
+      expect(r.requested_by_agent).toBe(ROAS_RULES_AGENT);
+      const e = r.payload.evidence as Evidence;
+      expect(e).toMatchObject({ version: 2, rule: "cut_budget_low_roas", break_even_roas_x100: 2000, gross_margin_pct: "5.00", purchase_value_minor: String(m.value) });
+      expect(r.reason).toMatch(/^ROAS \d+\.\d{2} is below break-even 20\.00/);
+    }
+  });
+
+  it("raises a high-ROAS campaign only when it spent >= 90% of its daily budget on >= 5 of 7 days", async () => {
+    const { client } = await withMargin("Test Client ROAS3", 40);
+    // Demo campaign D spends SAR 50.60, 124.80, 46.80, 123.06, 19.27, 23.40, 28.56: with a SAR 30 budget, 5 days are >= SAR 27.
+    const budgetOf = (id: string) => (id === "demo-campaign-d" ? "3000" : "15000");
+    const writerFor = () => new DemoCampaignWriter(async (campaignId) => ({
+      campaignId, name: null, status: "ENABLE", budgetMinor: budgetOf(campaignId), budgetMode: "BUDGET_MODE_DAY",
+    }));
+    const out = await suggestForClient({ ...deps(), writerFor }, { clientId: client, yesterday: WINDOW.to });
+    expect(out.created.find((c) => c.campaignId === "demo-campaign-d")?.rule).toBe("raise_budget_high_roas");
+    const r = (await requests(client)).find((x) => x.target_id === "demo-campaign-d")!;
+    const e = r.payload.evidence as Evidence;
+    expect(e).toMatchObject({ rule: "raise_budget_high_roas", days_at_budget: 5, current_budget_minor: "3000", new_budget_minor: "3600" });
+    expect(r.payload.budget_minor).toBe("3600"); // SAR 30 + 20%
   });
 });
 

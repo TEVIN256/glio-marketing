@@ -618,6 +618,9 @@ export default async function ClientDashboard({
           <span className={`badge ${sg.enabled ? "ok" : "other"}`}>{sg.enabled ? t.sgOn : t.sgOff}</span>
         </div>
         <p className="muted" style={{ margin: 0 }}>{t.sgSettingsSub}</p>
+        {marginBp && breakEvenText && (
+          <p className="notice" role="status" style={{ margin: 0 }}>{t.sgRoasMode.replace("{be}", breakEvenText)}</p>
+        )}
         {access.canManage ? (
           <form className="sg-form" action={saveSuggestionSettings}>
             <input type="hidden" name="ws" value={ws} />

@@ -1,5 +1,5 @@
 import { formatMoney } from "@glio/reports";
-import { decodeSkipped, describeChange, describeReason, describeState, isSuggestion } from "@/lib/approvals";
+import { decodeSkipped, describeChange, describeReason, describeState, fmtX100, isSuggestion } from "@/lib/approvals";
 import { riyadhDateTime } from "@/lib/sync-status";
 import { isolateNumbers } from "@/components/ReportView";
 import { ERROR_HINTS } from "@/lib/errors";
@@ -91,7 +91,9 @@ export function ApprovalsView({ ws, workspaceName, rows, clients, accounts, user
                     {k.detail && (
                       <span className="muted"> · <span className="num">{formatMoney(k.detail.spendMinor, k.detail.currency, lang, "latn")}</span>
                         {" · "}<span className="num">{k.detail.conversions}</span> {t.sgConv}
-                        {k.detail.cpaPct !== null && <>{" · "}{t.sgCpaVs.replace("{n}", String(k.detail.cpaPct))}</>}</span>
+                        {k.detail.breakEvenX100 !== undefined
+                          ? <>{" · "}{t.sgRoasVs.replace("{roas}", k.detail.roasX100 != null ? fmtX100(k.detail.roasX100) : "—").replace("{be}", fmtX100(k.detail.breakEvenX100))}</>
+                          : k.detail.cpaPct !== null && <>{" · "}{t.sgCpaVs.replace("{n}", String(k.detail.cpaPct))}</>}</span>
                     )}
                     : {tx(`skip_${k.reason}`) ?? k.reason}
                   </li>

@@ -1,5 +1,6 @@
 import { addDays, minorToDecimalString, minorUnitDigits } from "@glio/core";
 import { type ExecutorDeps, campaignAccess } from "./approvals.ts";
+import { clientValueSources } from "./value-sources.ts";
 
 /**
  * GLIO suggestions (rules v1). Reads each client's stored daily campaign
@@ -15,6 +16,14 @@ import { type ExecutorDeps, campaignAccess } from "./approvals.ts";
  */
 
 export const RULES_AGENT = "glio-rules/v1";
+/** ROAS rules (ADR-044), used for clients with a gross margin set. */
+export const ROAS_RULES_AGENT = "glio-rules/v2";
+/** Raise only when ROAS is at least this many times break-even ROAS. */
+export const RAISE_ROAS_MULTIPLE = 2;
+/** "Budget-limited": spent at least this % of the current daily budget ... */
+export const BUDGET_LIMITED_PCT = 90;
+/** ... on at least this many of the 7 days. */
+export const BUDGET_LIMITED_MIN_DAYS = 5;
 export const LOOKBACK_DAYS = 7;
 /** Don't suggest again for a campaign within this many days of a decision on a suggestion for it. */
 export const COOLDOWN_DAYS = 7;
@@ -45,11 +54,11 @@ export const DEFAULT_RULES: RuleSettings = {
   stepPct: 20,
 };
 
-export type RuleId = "pause_no_conversions" | "cut_budget_high_cpa" | "raise_budget_low_cpa";
+export type RuleId = "pause_no_conversions" | "cut_budget_high_cpa" | "raise_budget_low_cpa" | "cut_budget_low_roas" | "raise_budget_high_roas";
 
 export interface Evidence {
   rule: RuleId;
-  version: 1;
+  version: 1 | 2;
   window: { from: string; to: string };
   currency: string;
   spend_minor: string;
@@ -59,6 +68,12 @@ export interface Evidence {
   current_budget_minor?: string;
   new_budget_minor?: string;
   limited_by_guardrail?: boolean;
+  /** ROAS rules (version 2): purchase value, ROAS and break-even ROAS x100 (exact ratios rounded for display). */
+  purchase_value_minor?: string;
+  roas_x100?: number;
+  break_even_roas_x100?: number;
+  gross_margin_pct?: string;
+  days_at_budget?: number;
   thresholds: Record<string, number>;
 }
 
@@ -77,6 +92,9 @@ export interface SkipDetail {
   conversions: string;
   /** Campaign cost per conversion as a percentage of the client's (100 = same); null without conversions. */
   cpaPct: number | null;
+  /** ROAS rules only: the campaign's ROAS x100 (null without full purchase value), and break-even x100. */
+  roasX100?: number | null;
+  breakEvenX100?: number;
 }
 
 const SCALE = 10_000n; // conversions are numeric(…,4): handled as integers x 10^4
@@ -96,9 +114,17 @@ const unit = (currency: string) => 10n ** BigInt(minorUnitDigits(currency));
 const roundDownToMajor = (minor: bigint, currency: string) => (minor / unit(currency)) * unit(currency);
 const divRound = (n: bigint, d: bigint) => (n * 2n + d) / (2n * d);
 
+const x100 = (v?: number) => (v === undefined ? "" : `${Math.floor(v / 100)}.${String(v % 100).padStart(2, "0")}`);
+
 function englishReason(e: Evidence): string {
   const m = (v?: string) => (v === undefined ? "" : `${e.currency} ${minorToDecimalString(BigInt(v), e.currency)}`);
   const w = `${e.window.from} to ${e.window.to}`;
+  if (e.rule === "cut_budget_low_roas") {
+    return `ROAS ${x100(e.roas_x100)} is below break-even ${x100(e.break_even_roas_x100)} (gross margin ${e.gross_margin_pct}%, ${w}); lower the daily budget from ${m(e.current_budget_minor)} to ${m(e.new_budget_minor)}.`;
+  }
+  if (e.rule === "raise_budget_high_roas") {
+    return `ROAS ${x100(e.roas_x100)} vs break-even ${x100(e.break_even_roas_x100)} (${w}), and it spent its full daily budget on ${e.days_at_budget} of 7 days; raise the daily budget from ${m(e.current_budget_minor)} to ${m(e.new_budget_minor)}.`;
+  }
   if (e.rule === "pause_no_conversions") return `Spent ${m(e.spend_minor)} from ${w} with no conversions.`;
   if (e.rule === "cut_budget_high_cpa") {
     return `Cost per conversion ${m(e.cpa_minor)} vs the client's ${m(e.client_cpa_minor)} (${w}); lower the daily budget from ${m(e.current_budget_minor)} to ${m(e.new_budget_minor)}.`;
@@ -113,6 +139,8 @@ interface CampaignStats {
   currency: string;
   spend: bigint;
   conv: bigint; // x 10^4
+  /** Purchase value over the window from the client's value sources; null if any day lacks it. */
+  value: bigint | null;
 }
 
 /**
@@ -135,11 +163,20 @@ export async function suggestForClient(
   const [client] = await deps.db.query("select id, workspace_id from public.clients where id = $1", [args.clientId]);
   if (!client) return out;
 
+  // ROAS rules when the client has a gross margin (break-even ROAS = 100 / margin%), else cost-per-conversion rules.
+  const [econ] = await deps.db.query("select gross_margin_pct::text as m from public.client_economics where client_id = $1", [args.clientId]);
+  const marginBp = econ?.m ? Math.round(Number(econ.m) * 100) : null; // 40.00% -> 4000
+  const roasMode = marginBp !== null && marginBp > 0 && marginBp <= 10_000;
+  const sources = await clientValueSources(deps.db, args.clientId);
+
   // Per-campaign totals; a campaign with any day missing spend or conversions is not judged (no guessing).
   const rows = await deps.db.query(
     `select m.ad_account_id, m.entity_id, max(m.entity_name) as name, m.currency, count(*)::int as n,
             count(m.spend_minor)::int as n_spend, coalesce(sum(m.spend_minor), 0)::text as spend,
-            count(m.conversions)::int as n_conv, coalesce(sum(m.conversions), 0)::text as conv
+            count(m.conversions)::int as n_conv, coalesce(sum(m.conversions), 0)::text as conv,
+            count(m.purchase_value_minor)::int as n_web, coalesce(sum(m.purchase_value_minor), 0)::text as web,
+            count(m.app_purchase_value_minor)::int as n_app, coalesce(sum(m.app_purchase_value_minor), 0)::text as app,
+            count(m.shop_revenue_minor)::int as n_shop, coalesce(sum(m.shop_revenue_minor), 0)::text as shop
      from public.metric_daily m
      join public.ad_accounts a on a.id = m.ad_account_id and a.status = 'active' and a.platform = 'tiktok' -- the only platform with an executor
      where m.client_id = $1 and m.level = 'campaign' and m.date between $2 and $3
@@ -152,7 +189,9 @@ export async function suggestForClient(
       out.skipped.push({ campaignId: r.entity_id, name: r.name, reason: "incomplete_data" });
       continue;
     }
-    stats.push({ adAccountId: r.ad_account_id, campaignId: r.entity_id, name: r.name, currency: r.currency, spend: BigInt(r.spend), conv: scaled(r.conv) });
+    const parts = sources.map((src) => src === "app" ? [r.n_app, r.app] : src === "shop" ? [r.n_shop, r.shop] : [r.n_web, r.web]);
+    const value = parts.every(([n]) => n === r.n) ? parts.reduce((a, [, v]) => a + BigInt(v), 0n) : null;
+    stats.push({ adAccountId: r.ad_account_id, campaignId: r.entity_id, name: r.name, currency: r.currency, spend: BigInt(r.spend), conv: scaled(r.conv), value });
   }
 
   // Campaigns with an open request, or a recent decision on a suggestion: leave them alone.
@@ -189,13 +228,25 @@ export async function suggestForClient(
         currency, spendMinor: String(c.spend), conversions: unscale(c.conv),
         // (c.spend/c.conv) / (totalSpend/totalConv) x 100, rounded.
         cpaPct: c.conv > 0n && totalConv > 0n && totalSpend > 0n ? Number(divRound(c.spend * totalConv * 100n, totalSpend * c.conv)) : null,
+        ...(roasMode ? {
+          roasX100: c.value !== null && c.spend > 0n ? Number(divRound(c.value * 100n, c.spend)) : null,
+          breakEvenX100: Number(divRound(1_000_000n, BigInt(marginBp!))),
+        } : {}),
       };
       const skip = (reason: string) => out.skipped.push({ campaignId: c.campaignId, name: c.name, reason, detail });
       if (busy.has(key)) { skip("open_or_recent_request"); continue; }
 
       let rule: RuleId | null = null;
       if (c.conv === 0n && c.spend >= pauseMin) rule = "pause_no_conversions";
-      else if (withConv >= 2 && totalConv > 0n && c.spend >= minSpend && c.conv > 0n) {
+      else if (roasMode) {
+        // value/spend vs 100/margin, cross-multiplied: below break-even <=> value*marginBp < 10000*spend.
+        if (c.spend > 0n && c.conv > 0n && c.spend >= minSpend && c.value !== null) {
+          const lhs = c.value * BigInt(marginBp!);
+          const be = 10_000n * c.spend;
+          if (lhs < be && c.conv >= BigInt(s.minConversionsForCut) * SCALE) rule = "cut_budget_low_roas";
+          else if (lhs >= BigInt(RAISE_ROAS_MULTIPLE) * be && c.conv >= BigInt(s.minConversionsForRaise) * SCALE) rule = "raise_budget_high_roas";
+        }
+      } else if (withConv >= 2 && totalConv > 0n && c.spend >= minSpend && c.conv > 0n) {
         // c.spend/c.conv  vs  pct/100 * totalSpend/totalConv, cross-multiplied (all positive).
         const lhs = c.spend * totalConv * 100n;
         if (c.conv >= BigInt(s.minConversionsForCut) * SCALE && lhs >= BigInt(s.highCpaPct) * totalSpend * c.conv) rule = "cut_budget_high_cpa";
@@ -207,6 +258,14 @@ export async function suggestForClient(
         if (c.spend === 0n) skip("no_spend");
         else if (c.conv === 0n) skip("no_conversions_below_pause_spend");
         else if (c.spend < minSpend) skip("below_min_spend");
+        else if (roasMode) {
+          const lhs = c.value === null ? null : c.value * BigInt(marginBp!);
+          const be = 10_000n * c.spend;
+          if (lhs === null) skip("no_purchase_value");
+          else if (lhs < be) skip("low_roas_too_few_conversions");
+          else if (lhs >= BigInt(RAISE_ROAS_MULTIPLE) * be) skip("high_roas_too_few_conversions");
+          else skip("roas_within_range");
+        }
         else if (withConv < 2) skip("single_converting_campaign");
         else if (ratio !== null && ratio >= s.highCpaPct) skip("high_cpa_too_few_conversions");
         else if (ratio !== null && ratio <= s.lowCpaPct) skip("low_cpa_too_few_conversions");
@@ -225,14 +284,26 @@ export async function suggestForClient(
       }
       if (state.status !== "ENABLE") { skip("not_running"); continue; }
 
+      const isRoas = rule === "cut_budget_low_roas" || rule === "raise_budget_high_roas";
       const evidence: Evidence = {
-        rule, version: 1, window, currency, spend_minor: String(c.spend), conversions: unscale(c.conv),
+        rule, version: isRoas ? 2 : 1, window, currency, spend_minor: String(c.spend), conversions: unscale(c.conv),
         thresholds: rule === "pause_no_conversions"
           ? { min_spend_major: s.pauseMinSpendMajor }
           : rule === "cut_budget_high_cpa"
             ? { high_cpa_pct: s.highCpaPct, min_conversions: s.minConversionsForCut, step_pct: s.stepPct }
-            : { low_cpa_pct: s.lowCpaPct, min_conversions: s.minConversionsForRaise, step_pct: s.stepPct, max_increase_pct: Number(maxIncreasePct) },
+            : rule === "raise_budget_low_cpa"
+              ? { low_cpa_pct: s.lowCpaPct, min_conversions: s.minConversionsForRaise, step_pct: s.stepPct, max_increase_pct: Number(maxIncreasePct) }
+              : rule === "cut_budget_low_roas"
+                ? { min_conversions: s.minConversionsForCut, step_pct: s.stepPct }
+                : { raise_roas_multiple: RAISE_ROAS_MULTIPLE, budget_limited_pct: BUDGET_LIMITED_PCT, budget_limited_min_days: BUDGET_LIMITED_MIN_DAYS,
+                    min_conversions: s.minConversionsForRaise, step_pct: s.stepPct, max_increase_pct: Number(maxIncreasePct) },
       };
+      if (isRoas) {
+        evidence.purchase_value_minor = String(c.value);
+        evidence.roas_x100 = detail.roasX100 ?? undefined;
+        evidence.break_even_roas_x100 = detail.breakEvenX100;
+        evidence.gross_margin_pct = econ!.m;
+      }
       let kind = "campaign.pause";
       const payload: Record<string, unknown> = {};
 
@@ -240,7 +311,18 @@ export async function suggestForClient(
         if (state.budgetMinor === null) { skip("no_daily_budget"); continue; }
         const current = BigInt(state.budgetMinor);
         let next: bigint;
-        if (rule === "cut_budget_high_cpa") {
+        if (rule === "raise_budget_high_roas") {
+          // Only when the budget is what holds it back: spent >= 90% of today's daily budget on >= 5 of the 7 days.
+          const days = await deps.db.query(
+            `select spend_minor::text as s from public.metric_daily
+             where ad_account_id = $1 and level = 'campaign' and entity_id = $2 and date between $3 and $4`,
+            [c.adAccountId, c.campaignId, window.from, window.to],
+          );
+          const atBudget = days.filter((d) => d.s !== null && BigInt(d.s) * 100n >= current * BigInt(BUDGET_LIMITED_PCT)).length;
+          if (atBudget < BUDGET_LIMITED_MIN_DAYS) { skip("not_budget_limited"); continue; }
+          evidence.days_at_budget = atBudget;
+        }
+        if (rule === "cut_budget_high_cpa" || rule === "cut_budget_low_roas") {
           next = roundDownToMajor((current * BigInt(100 - s.stepPct)) / 100n, currency);
           if (next <= 0n || next >= current) { skip("budget_too_small"); continue; }
         } else {
@@ -255,7 +337,7 @@ export async function suggestForClient(
         evidence.current_budget_minor = String(current);
         evidence.new_budget_minor = String(next);
         evidence.cpa_minor = String(divRound(c.spend * SCALE, c.conv));
-        evidence.client_cpa_minor = String(clientCpa);
+        if (!isRoas) evidence.client_cpa_minor = String(clientCpa);
       }
       payload.evidence = evidence;
 
@@ -263,13 +345,13 @@ export async function suggestForClient(
         `insert into public.approval_requests
            (workspace_id, client_id, kind, payload, requested_by_agent, ad_account_id, target_type, target_id, target_name, reason, expires_at)
          values ($1, $2, $3, $4, $5, $6, 'campaign', $7, $8, $9, now() + ($10 || ' hours')::interval) returning id`,
-        [client.workspace_id, client.id, kind, JSON.stringify(payload), RULES_AGENT, c.adAccountId, c.campaignId,
+        [client.workspace_id, client.id, kind, JSON.stringify(payload), isRoas ? ROAS_RULES_AGENT : RULES_AGENT, c.adAccountId, c.campaignId,
           c.name ?? state.name, englishReason(evidence), String(SUGGESTION_TTL_HOURS)],
       );
       await deps.db.query(
         `insert into public.audit_log (workspace_id, actor_kind, actor_label, action, entity_type, entity_id, metadata)
          values ($1, 'agent', $2, 'approval.suggested', 'approval_request', $3, $4)`,
-        [client.workspace_id, RULES_AGENT, created!.id, JSON.stringify({ rule, client_id: client.id, target_id: c.campaignId })],
+        [client.workspace_id, isRoas ? ROAS_RULES_AGENT : RULES_AGENT, created!.id, JSON.stringify({ rule, client_id: client.id, target_id: c.campaignId })],
       );
       busy.add(key);
       out.created.push({ id: created!.id, rule, campaignId: c.campaignId });

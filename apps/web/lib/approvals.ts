@@ -38,7 +38,11 @@ export function describeState(s: StateLike | null, currency: string | null, lang
 interface EvidenceLike {
   rule?: string; window?: { from: string; to: string }; currency?: string; spend_minor?: string; conversions?: string;
   cpa_minor?: string; client_cpa_minor?: string; current_budget_minor?: string; new_budget_minor?: string; limited_by_guardrail?: boolean;
+  roas_x100?: number; break_even_roas_x100?: number; gross_margin_pct?: string; days_at_budget?: number; purchase_value_minor?: string;
 }
+
+/** 1123 -> "11.23" (ROAS stored x100). */
+export const fmtX100 = (v?: number | null) => (v === undefined || v === null || !Number.isFinite(v) ? "" : `${Math.floor(v / 100)}.${String(Math.abs(v) % 100).padStart(2, "0")}`);
 
 /**
  * The reason shown for a request. GLIO suggestions are written here in the
@@ -52,8 +56,13 @@ export function describeReason(r: { reason: string | null; payload: Record<strin
   const vars: Record<string, string> = {
     from: e.window.from, to: e.window.to, spend: m(e.spend_minor), conv: e.conversions ?? "0",
     cpa: m(e.cpa_minor), clientCpa: m(e.client_cpa_minor), current: m(e.current_budget_minor), next: m(e.new_budget_minor),
+    roas: fmtX100(e.roas_x100), breakEven: fmtX100(e.break_even_roas_x100), margin: (e.gross_margin_pct ?? "").replace(/\.00$/, ""),
+    days: String(e.days_at_budget ?? ""), value: m(e.purchase_value_minor),
   };
-  const template = { pause_no_conversions: t.sgPause, cut_budget_high_cpa: t.sgCut, raise_budget_low_cpa: t.sgRaise }[e.rule as "pause_no_conversions"];
+  const template = {
+    pause_no_conversions: t.sgPause, cut_budget_high_cpa: t.sgCut, raise_budget_low_cpa: t.sgRaise,
+    cut_budget_low_roas: t.sgCutRoas, raise_budget_high_roas: t.sgRaiseRoas,
+  }[e.rule as "pause_no_conversions"];
   if (!template) return r.reason;
   const text = template.replace(/\{(\w+)\}/g, (_, k: string) => vars[k] ?? "");
   return e.limited_by_guardrail ? `${text} ${t.sgLimited}` : text;
@@ -65,12 +74,13 @@ export const SKIP_REASONS = [
   "incomplete_data", "open_or_recent_request", "state_unavailable", "not_running", "no_daily_budget", "budget_too_small", "at_guardrail",
   "no_conversions_below_pause_spend", "below_min_spend", "single_converting_campaign", "high_cpa_too_few_conversions",
   "low_cpa_too_few_conversions", "within_range", "no_spend",
+  "no_purchase_value", "low_roas_too_few_conversions", "high_roas_too_few_conversions", "roas_within_range", "not_budget_limited",
 ] as const;
 
 export interface SkippedCampaign {
   name: string;
   reason: (typeof SKIP_REASONS)[number];
-  detail: { currency: string; spendMinor: bigint; conversions: string; cpaPct: number | null } | null;
+  detail: { currency: string; spendMinor: bigint; conversions: string; cpaPct: number | null; roasX100?: number | null; breakEvenX100?: number } | null;
 }
 
 /** Decode the "why not suggested" list from the URL; anything unexpected is dropped. */
@@ -81,10 +91,14 @@ export function decodeSkipped(param: string | undefined): SkippedCampaign[] {
     if (!Array.isArray(list)) return [];
     return list.slice(0, 20).flatMap((x): SkippedCampaign[] => {
       if (!Array.isArray(x) || typeof x[0] !== "string" || !(SKIP_REASONS as readonly string[]).includes(x[1])) return [];
-      const [, , cur, spend, conv, pct] = x;
+      const [, , cur, spend, conv, pct, roas, be] = x;
+      const num = (v: unknown) => v === null || (typeof v === "number" && Number.isFinite(v));
       const detail = typeof cur === "string" && /^[A-Z]{3}$/.test(cur) && typeof spend === "string" && /^\d{1,15}$/.test(spend)
-        && typeof conv === "string" && /^\d{1,12}(\.\d{1,4})?$/.test(conv) && (pct === null || (typeof pct === "number" && Number.isFinite(pct)))
-        ? { currency: cur, spendMinor: BigInt(spend), conversions: conv, cpaPct: pct as number | null } : null;
+        && typeof conv === "string" && /^\d{1,12}(\.\d{1,4})?$/.test(conv) && num(pct)
+        ? {
+          currency: cur, spendMinor: BigInt(spend), conversions: conv, cpaPct: pct as number | null,
+          ...(typeof be === "number" && Number.isFinite(be) && num(roas) ? { roasX100: roas as number | null, breakEvenX100: be } : {}),
+        } : null;
       return [{ name: x[0].slice(0, 80), reason: x[1], detail }];
     });
   } catch {

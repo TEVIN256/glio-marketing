@@ -186,7 +186,8 @@ export async function checkSuggestions(formData: FormData) {
     // Why each campaign got no suggestion, with its 7-day numbers (shown under the result); capped to keep the URL short.
     const skipped = results.flatMap((r) => r.skipped).slice(0, 20).map((k) => [
       String(k.name ?? k.campaignId).slice(0, 60), k.reason,
-      ...(k.detail ? [k.detail.currency, k.detail.spendMinor, k.detail.conversions, k.detail.cpaPct] : []),
+      ...(k.detail ? [k.detail.currency, k.detail.spendMinor, k.detail.conversions, k.detail.cpaPct,
+        ...(k.detail.breakEvenX100 !== undefined ? [k.detail.roasX100 ?? null, k.detail.breakEvenX100] : [])] : []),
     ]);
     if (created > 0) await notifyApprovals({ workspaceId: ws, excludeUserId: user.id });
     outcome = `sg=${created}` + (skipped.length ? `&sk=${Buffer.from(JSON.stringify(skipped)).toString("base64url")}` : "");

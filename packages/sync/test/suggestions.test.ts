@@ -66,6 +66,14 @@ describe("suggestion rules v1", () => {
     expect(byTarget["demo-campaign-c"]!.kind).toBe("campaign.pause");
     expect(byTarget["demo-campaign-d"]!.payload.budget_minor).toBe("18000"); // SAR 150 + 20%
     expect(byTarget["demo-campaign-e"]!.payload.budget_minor).toBe("12000"); // SAR 150 - 20%
+    // Every other campaign says why it got no suggestion, with the numbers it was judged on.
+    const byId = Object.fromEntries(out.skipped.map((k) => [k.campaignId, k]));
+    for (const id of ["demo-campaign-a", "demo-campaign-b"]) {
+      expect(byId[id]?.reason, id).toMatch(/^(within_range|below_min_spend|high_cpa_too_few_conversions|low_cpa_too_few_conversions)$/);
+      expect(byId[id]!.detail).toMatchObject({ currency: "SAR" });
+      expect(BigInt(byId[id]!.detail!.spendMinor)).toBeGreaterThan(0n);
+    }
+    expect(Object.keys(byId)).not.toContain("demo-campaign-c");
   });
 
   it("every number in the evidence equals the stored metrics", async () => {

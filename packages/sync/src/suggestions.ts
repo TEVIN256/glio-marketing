@@ -67,7 +67,16 @@ export interface SuggestionOutcome {
   /** Suggestions are switched off for this client (suggestion_settings.enabled = false). */
   disabled?: boolean;
   created: Array<{ id: string; rule: RuleId; campaignId: string }>;
-  skipped: Array<{ campaignId: string; name?: string | null; reason: string }>;
+  skipped: Array<{ campaignId: string; name?: string | null; reason: string; detail?: SkipDetail }>;
+}
+
+/** The numbers a campaign was judged on (7-day window), shown next to "why no suggestion". */
+export interface SkipDetail {
+  currency: string;
+  spendMinor: string;
+  conversions: string;
+  /** Campaign cost per conversion as a percentage of the client's (100 = same); null without conversions. */
+  cpaPct: number | null;
 }
 
 const SCALE = 10_000n; // conversions are numeric(…,4): handled as integers x 10^4
@@ -176,7 +185,13 @@ export async function suggestForClient(
 
     for (const c of group) {
       const key = `${c.adAccountId}:${c.campaignId}`;
-      if (busy.has(key)) { out.skipped.push({ campaignId: c.campaignId, name: c.name, reason: "open_or_recent_request" }); continue; }
+      const detail: SkipDetail = {
+        currency, spendMinor: String(c.spend), conversions: unscale(c.conv),
+        // (c.spend/c.conv) / (totalSpend/totalConv) x 100, rounded.
+        cpaPct: c.conv > 0n && totalConv > 0n && totalSpend > 0n ? Number(divRound(c.spend * totalConv * 100n, totalSpend * c.conv)) : null,
+      };
+      const skip = (reason: string) => out.skipped.push({ campaignId: c.campaignId, name: c.name, reason, detail });
+      if (busy.has(key)) { skip("open_or_recent_request"); continue; }
 
       let rule: RuleId | null = null;
       if (c.conv === 0n && c.spend >= pauseMin) rule = "pause_no_conversions";
@@ -186,7 +201,17 @@ export async function suggestForClient(
         if (c.conv >= BigInt(s.minConversionsForCut) * SCALE && lhs >= BigInt(s.highCpaPct) * totalSpend * c.conv) rule = "cut_budget_high_cpa";
         else if (c.conv >= BigInt(s.minConversionsForRaise) * SCALE && lhs <= BigInt(s.lowCpaPct) * totalSpend * c.conv) rule = "raise_budget_low_cpa";
       }
-      if (!rule) continue;
+      if (!rule) {
+        // Say why, with the numbers, so the thresholds can be checked against real campaigns.
+        const ratio = detail.cpaPct;
+        if (c.conv === 0n) skip("no_conversions_below_pause_spend");
+        else if (c.spend < minSpend) skip("below_min_spend");
+        else if (withConv < 2) skip("single_converting_campaign");
+        else if (ratio !== null && ratio >= s.highCpaPct) skip("high_cpa_too_few_conversions");
+        else if (ratio !== null && ratio <= s.lowCpaPct) skip("low_cpa_too_few_conversions");
+        else skip("within_range");
+        continue;
+      }
 
       // Current state from the platform (or the demo account's last known state).
       let state;
@@ -194,10 +219,10 @@ export async function suggestForClient(
         const { writer, target } = await campaignAccess(deps, c.adAccountId, c.campaignId);
         state = await writer.getCampaign(target);
       } catch {
-        out.skipped.push({ campaignId: c.campaignId, name: c.name, reason: "state_unavailable" });
+        skip("state_unavailable");
         continue;
       }
-      if (state.status !== "ENABLE") { out.skipped.push({ campaignId: c.campaignId, name: c.name, reason: "not_running" }); continue; }
+      if (state.status !== "ENABLE") { skip("not_running"); continue; }
 
       const evidence: Evidence = {
         rule, version: 1, window, currency, spend_minor: String(c.spend), conversions: unscale(c.conv),
@@ -211,18 +236,18 @@ export async function suggestForClient(
       const payload: Record<string, unknown> = {};
 
       if (rule !== "pause_no_conversions") {
-        if (state.budgetMinor === null) { out.skipped.push({ campaignId: c.campaignId, name: c.name, reason: "no_daily_budget" }); continue; }
+        if (state.budgetMinor === null) { skip("no_daily_budget"); continue; }
         const current = BigInt(state.budgetMinor);
         let next: bigint;
         if (rule === "cut_budget_high_cpa") {
           next = roundDownToMajor((current * BigInt(100 - s.stepPct)) / 100n, currency);
-          if (next <= 0n || next >= current) { out.skipped.push({ campaignId: c.campaignId, name: c.name, reason: "budget_too_small" }); continue; }
+          if (next <= 0n || next >= current) { skip("budget_too_small"); continue; }
         } else {
           const step = BigInt(Math.min(s.stepPct, Number(maxIncreasePct)));
           next = roundDownToMajor((current * (100n + step)) / 100n, currency);
           if (maxDaily !== null && next > maxDaily) { next = maxDaily; evidence.limited_by_guardrail = true; }
           if (step < BigInt(s.stepPct)) evidence.limited_by_guardrail = true;
-          if (next <= current) { out.skipped.push({ campaignId: c.campaignId, name: c.name, reason: "at_guardrail" }); continue; }
+          if (next <= current) { skip("at_guardrail"); continue; }
         }
         kind = "campaign.budget";
         payload.budget_minor = String(next);

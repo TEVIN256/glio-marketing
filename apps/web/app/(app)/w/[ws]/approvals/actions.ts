@@ -183,8 +183,11 @@ export async function checkSuggestions(formData: FormData) {
     );
     const created = results.reduce((n, r) => n + r.created.length, 0);
     console.info(JSON.stringify({ event: "suggestions_checked", ws, created, errors: results.filter((r) => r.error).length }));
-    // Why campaigns were not suggested (shown under the result), capped to keep the URL short.
-    const skipped = results.flatMap((r) => r.skipped).slice(0, 12).map((k) => [String(k.name ?? k.campaignId).slice(0, 80), k.reason]);
+    // Why each campaign got no suggestion, with its 7-day numbers (shown under the result); capped to keep the URL short.
+    const skipped = results.flatMap((r) => r.skipped).slice(0, 20).map((k) => [
+      String(k.name ?? k.campaignId).slice(0, 60), k.reason,
+      ...(k.detail ? [k.detail.currency, k.detail.spendMinor, k.detail.conversions, k.detail.cpaPct] : []),
+    ]);
     if (created > 0) await notifyApprovals({ workspaceId: ws, excludeUserId: user.id });
     outcome = `sg=${created}` + (skipped.length ? `&sk=${Buffer.from(JSON.stringify(skipped)).toString("base64url")}` : "");
   } catch (err) {

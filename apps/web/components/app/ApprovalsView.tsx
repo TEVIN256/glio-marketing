@@ -1,3 +1,4 @@
+import { formatMoney } from "@glio/reports";
 import { decodeSkipped, describeChange, describeReason, describeState, isSuggestion } from "@/lib/approvals";
 import { riyadhDateTime } from "@/lib/sync-status";
 import { isolateNumbers } from "@/components/ReportView";
@@ -84,7 +85,17 @@ export function ApprovalsView({ ws, workspaceName, rows, clients, accounts, user
             <>
               <p style={{ margin: "8px 0 4px" }}><strong>{t.sgSkippedTitle}</strong></p>
               <ul className="skip-list">
-                {decodeSkipped(q.sk).map((k, i) => <li key={i}><strong>{k.name}</strong>: {tx(`skip_${k.reason}`) ?? k.reason}</li>)}
+                {decodeSkipped(q.sk).map((k, i) => (
+                  <li key={i}>
+                    <strong><bdi>{k.name}</bdi></strong>
+                    {k.detail && (
+                      <span className="muted"> · <span className="num">{formatMoney(k.detail.spendMinor, k.detail.currency, lang, "latn")}</span>
+                        {" · "}<span className="num">{k.detail.conversions}</span> {t.sgConv}
+                        {k.detail.cpaPct !== null && <>{" · "}{t.sgCpaVs.replace("{n}", String(k.detail.cpaPct))}</>}</span>
+                    )}
+                    : {tx(`skip_${k.reason}`) ?? k.reason}
+                  </li>
+                ))}
               </ul>
             </>
           )}

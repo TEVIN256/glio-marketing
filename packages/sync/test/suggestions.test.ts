@@ -225,8 +225,8 @@ describe("ROAS rules (ADR-044): clients with a gross margin", () => {
 describe("ad-group budgets (ADR-045): campaign without a budget, one active ad group", () => {
   // Campaign budgets "no limit"; demo campaign D's only active ad group has SAR 30/day (5 of 7 days at >= SAR 27).
   const noCampaignBudget = async (campaignId: string) => ({ campaignId, name: null, status: "ENABLE" as const, budgetMinor: null, budgetMode: "BUDGET_MODE_INFINITE" });
-  const groups = (extraActive = false) => async (campaignId: string) => campaignId !== "demo-campaign-d" ? [] : [
-    { adgroupId: "test-ag-d1", name: "Test Ad Group D1", campaignId, status: "ENABLE", budgetMinor: "3000", budgetMode: "BUDGET_MODE_DAY", scheduledBudgetMinor: null },
+  const groups = (extraActive = false, mode = "BUDGET_MODE_DAY") => async (campaignId: string) => campaignId !== "demo-campaign-d" ? [] : [
+    { adgroupId: "test-ag-d1", name: "Test Ad Group D1", campaignId, status: "ENABLE", budgetMinor: mode === "BUDGET_MODE_TOTAL" ? null : "3000", budgetMode: mode, scheduledBudgetMinor: null },
     { adgroupId: "test-ag-d2", name: "Test Ad Group D2", campaignId, status: extraActive ? "ENABLE" : "DISABLE", budgetMinor: "50000", budgetMode: "BUDGET_MODE_DAY", scheduledBudgetMinor: null },
   ];
 
@@ -272,12 +272,24 @@ describe("ad-group budgets (ADR-045): campaign without a budget, one active ad g
     await db.as(user(owner), (q) => q("insert into client_economics (workspace_id, client_id, gross_margin_pct) values ($1, $2, 40)", [ws, c1]));
     const several = await suggestForClient({ ...deps(), writerFor: () => new DemoCampaignWriter(noCampaignBudget, groups(true)) }, { clientId: c1, yesterday: WINDOW.to });
     expect(several.skipped.find((k) => k.campaignId === "demo-campaign-d")?.reason).toBe("several_active_ad_groups");
+    const lifetime = await suggestForClient({ ...deps(), writerFor: () => new DemoCampaignWriter(noCampaignBudget, groups(false, "BUDGET_MODE_TOTAL")) }, { clientId: c1, yesterday: WINDOW.to });
+    expect(lifetime.skipped.find((k) => k.campaignId === "demo-campaign-d")?.reason).toBe("adgroup_no_daily_budget");
+    const none = await suggestForClient({ ...deps(), writerFor: () => new DemoCampaignWriter(noCampaignBudget, async () => []) }, { clientId: c1, yesterday: WINDOW.to });
+    expect(none.skipped.find((k) => k.campaignId === "demo-campaign-d")?.reason).toBe("no_active_ad_group");
 
     const { client: c2 } = await demoClient("Test Client AG3");
     await db.as(user(owner), (q) => q("insert into client_economics (workspace_id, client_id, gross_margin_pct) values ($1, $2, 40)", [ws, c2]));
     const denied = await suggestForClient({ ...deps(), writerFor: () => new DemoCampaignWriter(noCampaignBudget, async () => { throw new Error("tiktok_40001"); }) },
       { clientId: c2, yesterday: WINDOW.to });
     expect(denied.skipped.find((k) => k.campaignId === "demo-campaign-d")?.reason).toBe("adgroups_unavailable");
+
+    // An average ("dynamic") daily budget is adjusted the same way, and the reason says it is an average.
+    const dynamic = await suggestForClient({ ...deps(), writerFor: () => new DemoCampaignWriter(noCampaignBudget, groups(false, "BUDGET_MODE_DYNAMIC_DAILY_BUDGET")) },
+      { clientId: c2, yesterday: WINDOW.to });
+    expect(dynamic.created.find((c) => c.campaignId === "demo-campaign-d")?.rule).toBe("raise_budget_high_roas");
+    const [r] = await db.as(superuser, (q) => q("select payload, reason from approval_requests where client_id = $1 and target_id = 'test-ag-d1'", [c2]));
+    expect(r!.payload.evidence).toMatchObject({ average_daily_budget: true, current_budget_minor: "3000" });
+    expect(r!.reason).toContain("average daily budget");
   });
 });
 

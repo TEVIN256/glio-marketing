@@ -100,7 +100,9 @@ export class TikTokCampaignWriter implements CampaignWriter {
     return (data.list ?? [])
       .filter((g) => g.campaign_id === undefined || g.campaign_id === null || String(g.campaign_id) === t.campaignId)
       .map((g) => {
-        const daily = g.budget_mode === "BUDGET_MODE_DAY" ? money(g.budget) : null;
+        // Ads Manager's ad-group "Daily" budget is BUDGET_MODE_DAY or BUDGET_MODE_DYNAMIC_DAILY_BUDGET (a weekly average,
+        // a day can spend up to 125%); /adgroup/budget/update/ scheduled_budget changes either (ADR-045).
+        const daily = g.budget_mode === "BUDGET_MODE_DAY" || g.budget_mode === "BUDGET_MODE_DYNAMIC_DAILY_BUDGET" ? money(g.budget) : null;
         const scheduled = money(g.scheduled_budget);
         return {
           adgroupId: String(g.adgroup_id), name: g.adgroup_name ?? null, campaignId: g.campaign_id ? String(g.campaign_id) : t.campaignId,

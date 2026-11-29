@@ -46,7 +46,7 @@ interface EvidenceLike {
   rule?: string; window?: { from: string; to: string }; currency?: string; spend_minor?: string; conversions?: string;
   cpa_minor?: string; client_cpa_minor?: string; current_budget_minor?: string; new_budget_minor?: string; limited_by_guardrail?: boolean;
   roas_x100?: number; break_even_roas_x100?: number; gross_margin_pct?: string; days_at_budget?: number; purchase_value_minor?: string;
-  adgroup_id?: string; adgroup_name?: string;
+  adgroup_id?: string; adgroup_name?: string; average_daily_budget?: boolean;
 }
 
 /** 1123 -> "11.23" (ROAS stored x100). */
@@ -74,6 +74,7 @@ export function describeReason(r: { reason: string | null; payload: Record<strin
   if (!template) return r.reason;
   let text = template.replace(/\{(\w+)\}/g, (_, k: string) => vars[k] ?? "");
   if (e.adgroup_id) text = `${text} ${t.sgAdgroupNote.replace("{g}", e.adgroup_name ?? e.adgroup_id)}`;
+  if (e.adgroup_id && e.average_daily_budget) text = `${text} ${t.sgAverageBudgetNote}`;
   return e.limited_by_guardrail ? `${text} ${t.sgLimited}` : text;
 }
 
@@ -84,7 +85,7 @@ export const SKIP_REASONS = [
   "no_conversions_below_pause_spend", "below_min_spend", "single_converting_campaign", "high_cpa_too_few_conversions",
   "low_cpa_too_few_conversions", "within_range", "no_spend",
   "no_purchase_value", "low_roas_too_few_conversions", "high_roas_too_few_conversions", "roas_within_range", "not_budget_limited",
-  "adgroups_unavailable", "several_active_ad_groups",
+  "adgroups_unavailable", "several_active_ad_groups", "no_active_ad_group", "adgroup_no_daily_budget",
 ] as const;
 
 export interface SkippedCampaign {

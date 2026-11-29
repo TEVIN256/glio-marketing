@@ -78,6 +78,7 @@ export interface Evidence {
   /** Budget held by the campaign's only active ad group (ADR-045): scheduled from the next day. */
   adgroup_id?: string;
   adgroup_name?: string;
+  average_daily_budget?: boolean;
   campaign_name?: string;
   scheduled?: boolean;
   thresholds: Record<string, number>;
@@ -124,7 +125,9 @@ const x100 = (v?: number) => (v === undefined ? "" : `${Math.floor(v / 100)}.${S
 
 function englishReason(e: Evidence): string {
   const base = englishReasonCore(e);
-  return e.adgroup_id ? `${base.replace(/\.$/, "")} for ad group ${e.adgroup_name ?? e.adgroup_id}, from 00:00 tomorrow.` : base;
+  if (!e.adgroup_id) return base;
+  const avg = e.average_daily_budget ? " (an average daily budget: TikTok may spend up to 125% of it on a day)" : "";
+  return `${base.replace(/\.$/, "")} for ad group ${e.adgroup_name ?? e.adgroup_id}${avg}, from 00:00 tomorrow.`;
 }
 
 function englishReasonCore(e: Evidence): string {
@@ -333,7 +336,8 @@ export async function suggestForClient(
           }
           const active = groups.filter((g) => g.status === "ENABLE");
           if (active.length > 1) { skip("several_active_ad_groups"); continue; }
-          if (active.length === 0 || active[0]!.budgetMinor === null) { skip("no_daily_budget"); continue; }
+          if (active.length === 0) { skip("no_active_ad_group"); continue; }
+          if (active[0]!.budgetMinor === null) { skip("adgroup_no_daily_budget"); continue; }
           adgroup = active[0]!;
         }
         const current = BigInt(adgroup ? adgroup.budgetMinor! : state.budgetMinor!);
@@ -367,6 +371,7 @@ export async function suggestForClient(
           evidence.adgroup_name = adgroup.name ?? undefined;
           evidence.campaign_name = c.name ?? state.name ?? undefined;
           evidence.scheduled = true;
+          if (adgroup.budgetMode === "BUDGET_MODE_DYNAMIC_DAILY_BUDGET") evidence.average_daily_budget = true;
         }
         evidence.current_budget_minor = String(current);
         evidence.new_budget_minor = String(next);

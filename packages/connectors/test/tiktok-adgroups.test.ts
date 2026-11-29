@@ -14,6 +14,8 @@ describe("TikTok ad groups (read + scheduled daily budget)", () => {
         { adgroup_id: "test-ag-1", adgroup_name: "Test Ad Group One", campaign_id: "test-camp-1", operation_status: "ENABLE", budget: 1000, budget_mode: "BUDGET_MODE_DAY", scheduled_budget: 0 },
         { adgroup_id: "test-ag-2", adgroup_name: "Test Ad Group Two", campaign_id: "test-camp-1", operation_status: "DISABLE", budget: "750.00", budget_mode: "BUDGET_MODE_DAY", scheduled_budget: 900 },
         { adgroup_id: "test-ag-3", campaign_id: "test-camp-1", operation_status: "ENABLE", budget: 0, budget_mode: "BUDGET_MODE_INFINITE" },
+        { adgroup_id: "test-ag-4", campaign_id: "test-camp-1", operation_status: "ENABLE", budget: 1000, budget_mode: "BUDGET_MODE_DYNAMIC_DAILY_BUDGET" },
+        { adgroup_id: "test-ag-5", campaign_id: "test-camp-1", operation_status: "ENABLE", budget: 9000, budget_mode: "BUDGET_MODE_TOTAL" },
       ] } }) };
     };
     const groups = await new TikTokCampaignWriter(fetch).getAdGroups(target);
@@ -25,6 +27,9 @@ describe("TikTok ad groups (read + scheduled daily budget)", () => {
       { adgroupId: "test-ag-1", name: "Test Ad Group One", campaignId: "test-camp-1", status: "ENABLE", budgetMinor: "100000", budgetMode: "BUDGET_MODE_DAY", scheduledBudgetMinor: null },
       { adgroupId: "test-ag-2", name: "Test Ad Group Two", campaignId: "test-camp-1", status: "DISABLE", budgetMinor: "75000", budgetMode: "BUDGET_MODE_DAY", scheduledBudgetMinor: "90000" },
       { adgroupId: "test-ag-3", name: null, campaignId: "test-camp-1", status: "ENABLE", budgetMinor: null, budgetMode: "BUDGET_MODE_INFINITE", scheduledBudgetMinor: null },
+      // Ads Manager's "Daily" is often the dynamic (average) daily budget; a lifetime budget is not a daily one.
+      { adgroupId: "test-ag-4", name: null, campaignId: "test-camp-1", status: "ENABLE", budgetMinor: "100000", budgetMode: "BUDGET_MODE_DYNAMIC_DAILY_BUDGET", scheduledBudgetMinor: null },
+      { adgroupId: "test-ag-5", name: null, campaignId: "test-camp-1", status: "ENABLE", budgetMinor: null, budgetMode: "BUDGET_MODE_TOTAL", scheduledBudgetMinor: null },
     ]);
   });
 

@@ -37,6 +37,16 @@ export const TIKTOK_CAMPAIGN_GET_PATH = "/campaign/get/";
 export const TIKTOK_CAMPAIGN_STATUS_PATH = "/campaign/status/update/";
 export const TIKTOK_CAMPAIGN_UPDATE_PATH = "/campaign/update/";
 export const TIKTOK_CAMPAIGN_FIELDS = ["campaign_id", "campaign_name", "operation_status", "budget", "budget_mode"];
+/**
+ * Ad groups (permissions "Read Ad Groups" + "Create and update ad groups", requested 2026-11-29).
+ * /adgroup/get/ (doc "Get ad groups", v1.3): filtering.campaign_ids (max 100), page_size up to 1000.
+ * /adgroup/budget/update/ (doc "Update the budgets of ad groups", v1.3): `scheduled_budget` changes a
+ * DAILY budget from about 00:00 the next day in the ad account's time zone; not settable 23:55-00:00.
+ * GLIO never uses /adgroup/update/: it replaces the whole ad group (full replacement, per the docs).
+ */
+export const TIKTOK_ADGROUP_GET_PATH = "/adgroup/get/";
+export const TIKTOK_ADGROUP_BUDGET_PATH = "/adgroup/budget/update/";
+export const TIKTOK_ADGROUP_FIELDS = ["adgroup_id", "adgroup_name", "campaign_id", "operation_status", "budget", "budget_mode", "scheduled_budget"];
 
 /** Maximum days per request with the stat_time_day dimension (365 without a time dimension). */
 export const TIKTOK_MAX_DAYS_PER_REPORT = 30;
@@ -161,6 +171,20 @@ export interface TikTokAdvertiserInfoData {
     timezone?: string | null;
     display_timezone?: string | null;
   }>;
+}
+
+export interface TikTokAdGroupListData {
+  list: Array<{
+    adgroup_id: string | number;
+    adgroup_name?: string | null;
+    campaign_id?: string | number | null;
+    operation_status?: string | null;
+    budget?: string | number | null;
+    budget_mode?: string | null;
+    /** Scheduled daily budget for the next day; 0 = none. */
+    scheduled_budget?: string | number | null;
+  }>;
+  page_info?: { total_page?: number };
 }
 
 export interface TikTokCampaignListData {

@@ -1,5 +1,5 @@
 import {
-  type CampaignState, type CampaignTarget, type CampaignWriter, DEMO_EXTERNAL_ID, DemoCampaignWriter, TikTokCampaignWriter,
+  type AdGroupState, type CampaignState, type CampaignTarget, type CampaignWriter, DEMO_EXTERNAL_ID, DemoCampaignWriter, TikTokCampaignWriter,
 } from "@glio/connectors";
 import type { SecretStore } from "./secrets.ts";
 import type { SqlExecutor } from "./sql.ts";
@@ -117,13 +117,14 @@ export async function executeApproval(
     );
     if (!r) throw new ApprovalError("APPROVAL_NOT_FOUND", "Approval request not found");
     if (r.status !== "approved") throw new ApprovalError("APPROVAL_NOT_APPROVED", `Approval request is ${r.status}`);
-    if (!["campaign.pause", "campaign.enable", "campaign.budget"].includes(r.kind)) {
+    if (!["campaign.pause", "campaign.enable", "campaign.budget", "adgroup.budget"].includes(r.kind)) {
       throw new ApprovalError("KIND_NOT_SUPPORTED", `Cannot execute ${r.kind}`);
     }
     await q("update public.approval_requests set status = 'executing' where id = $1", [r.id]);
     return r;
   });
   const actor = { userId: args.executedBy, label: args.executedByLabel };
+  if (row.kind === "adgroup.budget") return executeAdGroupBudget(deps, row, args, actor);
   let before: CampaignState | undefined;
 
   try {
@@ -172,13 +173,83 @@ export async function executeApproval(
   }
 }
 
+/** The client's budget guardrails for a change from `current` to `next` (undo restores, so it skips the increase cap). */
+async function checkBudgetGuardrails(db: SqlExecutor, clientId: string, current: bigint, next: bigint, isUndo: boolean) {
+  const [g] = await db.query(
+    "select max_daily_budget_minor::text as max, max_budget_increase_pct as pct from public.client_guardrails where client_id = $1",
+    [clientId],
+  );
+  if (g?.max && next > BigInt(g.max)) throw new ApprovalError("GUARDRAIL_MAX_DAILY_BUDGET", "Above the client's maximum daily budget");
+  const pct = BigInt(g?.pct ?? 50);
+  if (!isUndo && next > current && (next - current) * 100n > current * pct) {
+    throw new ApprovalError("GUARDRAIL_MAX_INCREASE", "Above the client's maximum budget increase per change");
+  }
+}
+
+/** Local "HH:MM" in an IANA time zone. */
+function localTime(timeZone: string, now = new Date()): string {
+  return new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now);
+}
+
+/**
+ * An ad group's daily budget, scheduled from the next day (TikTok /adgroup/budget/update/ with
+ * scheduled_budget; ADR-045). Same guardrails, before/after state and audit as campaign changes.
+ */
+async function executeAdGroupBudget(
+  deps: ExecutorDeps,
+  row: Record<string, any>,
+  args: { executedBy?: string },
+  actor: { userId?: string; label?: string },
+): Promise<ExecuteResult> {
+  let before: AdGroupState | undefined;
+  try {
+    const campaignId = String(row.payload?.campaign_id ?? "");
+    if (!campaignId) throw new ApprovalError("ADGROUP_NO_CAMPAIGN", "The request doesn't say which campaign the ad group is in");
+    const { writer, target } = await campaignAccess(deps, row.ad_account_id, campaignId);
+    if (!writer.getAdGroups || !writer.scheduleAdGroupDailyBudget) throw new ApprovalError("KIND_NOT_SUPPORTED", "This platform can't change ad group budgets");
+    const [acct] = await deps.db.query("select timezone from public.ad_accounts where id = $1", [row.ad_account_id]);
+    const tz = typeof acct?.timezone === "string" && acct.timezone ? acct.timezone : "UTC";
+    if (localTime(tz) >= "23:55") throw new ApprovalError("BUDGET_LOCK_TIME", "TikTok doesn't accept budget changes between 23:55 and 00:00; try after midnight");
+    const find = async () => {
+      const g = (await writer.getAdGroups!(target)).find((x) => x.adgroupId === row.target_id);
+      if (!g) throw new ApprovalError("ADGROUP_NOT_FOUND", "TikTok did not return the ad group");
+      return g;
+    };
+    before = await find();
+    if (before.budgetMinor === null) throw new ApprovalError("BUDGET_NOT_DAILY", "The ad group has no daily budget to change");
+    const next = BigInt(String(row.payload.budget_minor));
+    await checkBudgetGuardrails(deps.db, row.client_id, BigInt(before.budgetMinor), next, Boolean(row.undo_of));
+    await writer.scheduleAdGroupDailyBudget(target, row.target_id, String(next));
+    const after: AdGroupState = writer instanceof DemoCampaignWriter ? { ...before, scheduledBudgetMinor: String(next) } : await find();
+    await deps.db.transaction(async (q) => {
+      await q(
+        `update public.approval_requests
+         set status = 'executed', before_state = $2, after_state = $3, executed_by = $4, executed_at = now(), error_code = null
+         where id = $1`,
+        [row.id, JSON.stringify(before), JSON.stringify(after), args.executedBy ?? null],
+      );
+      if (row.undo_of) await q("update public.approval_requests set status = 'undone' where id = $1 and status = 'executed'", [row.undo_of]);
+    });
+    await audit(deps.db, row, "approval.executed", actor, { kind: row.kind, target_id: row.target_id, undo_of: row.undo_of ?? undefined });
+    return { status: "executed", before: before as unknown as CampaignState, after: after as unknown as CampaignState };
+  } catch (err) {
+    const code = codeOf(err);
+    await deps.db.query(
+      "update public.approval_requests set status = 'failed', error_code = $2, before_state = coalesce($3::jsonb, before_state) where id = $1",
+      [row.id, code, before ? JSON.stringify(before) : null],
+    );
+    await audit(deps.db, row, "approval.failed", actor, { kind: row.kind, target_id: row.target_id, error_code: code });
+    return { status: "failed", errorCode: code, before: before as unknown as CampaignState | undefined };
+  }
+}
+
 /** Undo an executed change by restoring its saved before-state (decided and executed as `userId`). */
 export async function undoApproval(
   deps: ExecutorDeps,
   args: { approvalId: string; userId: string },
 ): Promise<ExecuteResult & { undoId: string }> {
   const [orig] = await deps.db.query(
-    `select id, workspace_id, client_id, kind, status, ad_account_id, target_type, target_id, target_name, before_state, executed_at
+    `select id, workspace_id, client_id, kind, payload, status, ad_account_id, target_type, target_id, target_name, before_state, executed_at
      from public.approval_requests where id = $1`,
     [args.approvalId],
   );
@@ -187,10 +258,11 @@ export async function undoApproval(
   const before = orig.before_state as CampaignState | null;
   let kind: string;
   let payload: Record<string, string> = {};
-  if (orig.kind === "campaign.budget") {
+  if (orig.kind === "campaign.budget" || orig.kind === "adgroup.budget") {
     if (!before?.budgetMinor) throw new ApprovalError("UNDO_NOT_POSSIBLE", "No previous budget recorded");
-    kind = "campaign.budget";
+    kind = orig.kind;
     payload = { budget_minor: before.budgetMinor };
+    if (orig.kind === "adgroup.budget") payload.campaign_id = String(orig.payload?.campaign_id ?? "");
   } else {
     if (before?.status !== "ENABLE" && before?.status !== "DISABLE") throw new ApprovalError("UNDO_NOT_POSSIBLE", "No previous status recorded");
     kind = before.status === "ENABLE" ? "campaign.enable" : "campaign.pause";

@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TestDb, superuser, user } from "@glio/db/test-harness";
-import { DEMO_EXTERNAL_ID, DemoCampaignWriter, TikTokConnector, demoTikTokFetch } from "@glio/connectors";
+import { type CampaignTarget, DEMO_EXTERNAL_ID, DemoCampaignWriter, TikTokConnector, demoTikTokFetch } from "@glio/connectors";
 import {
   type Evidence, InMemorySecretStore, ROAS_RULES_AGENT, RULES_AGENT, type SqlExecutor, executeApproval, runSync, suggestForClient,
+  undoApproval,
 } from "../src/index.ts";
 
 /**
@@ -218,6 +219,65 @@ describe("ROAS rules (ADR-044): clients with a gross margin", () => {
     const e = r.payload.evidence as Evidence;
     expect(e).toMatchObject({ rule: "raise_budget_high_roas", days_at_budget: 5, current_budget_minor: "3000", new_budget_minor: "3600" });
     expect(r.payload.budget_minor).toBe("3600"); // SAR 30 + 20%
+  });
+});
+
+describe("ad-group budgets (ADR-045): campaign without a budget, one active ad group", () => {
+  // Campaign budgets "no limit"; demo campaign D's only active ad group has SAR 30/day (5 of 7 days at >= SAR 27).
+  const noCampaignBudget = async (campaignId: string) => ({ campaignId, name: null, status: "ENABLE" as const, budgetMinor: null, budgetMode: "BUDGET_MODE_INFINITE" });
+  const groups = (extraActive = false) => async (campaignId: string) => campaignId !== "demo-campaign-d" ? [] : [
+    { adgroupId: "test-ag-d1", name: "Test Ad Group D1", campaignId, status: "ENABLE", budgetMinor: "3000", budgetMode: "BUDGET_MODE_DAY", scheduledBudgetMinor: null },
+    { adgroupId: "test-ag-d2", name: "Test Ad Group D2", campaignId, status: extraActive ? "ENABLE" : "DISABLE", budgetMinor: "50000", budgetMode: "BUDGET_MODE_DAY", scheduledBudgetMinor: null },
+  ];
+
+  it("proposes the raise on the ad group, scheduled from tomorrow; executes and undoes through the executor", async () => {
+    const { client } = await (async () => {
+      const r = await demoClient("Test Client AG1");
+      await db.as(user(owner), (q) => q("insert into client_economics (workspace_id, client_id, gross_margin_pct) values ($1, $2, 40)", [ws, r.client]));
+      return r;
+    })();
+    let scheduled: string | null = null;
+    const writerFor = () => {
+      const w = new DemoCampaignWriter(noCampaignBudget, async (id) => (await groups()(id)).map((g) => ({ ...g, scheduledBudgetMinor: g.adgroupId === "test-ag-d1" ? scheduled : null })));
+      const orig = w.scheduleAdGroupDailyBudget.bind(w);
+      w.scheduleAdGroupDailyBudget = async (t: CampaignTarget, ag: string, b: string) => { scheduled = b; return orig(t, ag, b); };
+      return w;
+    };
+    const d = { ...deps(), writerFor };
+    const out = await suggestForClient(d, { clientId: client, yesterday: WINDOW.to });
+    expect(out.created.find((c) => c.campaignId === "demo-campaign-d")?.rule).toBe("raise_budget_high_roas");
+    const [r] = await db.as(superuser, (q) => q(
+      "select id, kind, target_type, target_id, target_name, payload, reason from approval_requests where client_id = $1 and target_id = 'test-ag-d1'", [client]));
+    expect(r).toMatchObject({ kind: "adgroup.budget", target_type: "adgroup", target_name: "Test Ad Group D1" });
+    expect(r!.payload).toMatchObject({ budget_minor: "3600", campaign_id: "demo-campaign-d" });
+    expect(r!.payload.evidence).toMatchObject({ adgroup_id: "test-ag-d1", current_budget_minor: "3000", days_at_budget: 5, scheduled: true });
+    expect(r!.reason).toMatch(/for ad group Test Ad Group D1, from 00:00 tomorrow\.$/);
+
+    await db.as(user(owner), (q) => q("select public.decide_approval($1, true)", [r!.id]));
+    const ran = await executeApproval(d, { approvalId: r!.id, executedBy: owner });
+    expect(ran.status).toBe("executed");
+    expect(scheduled).toBe("3600");
+    expect(ran.after).toMatchObject({ adgroupId: "test-ag-d1", budgetMinor: "3000", scheduledBudgetMinor: "3600" });
+
+    const undo = await undoApproval(d, { approvalId: r!.id, userId: owner });
+    expect(undo.status).toBe("executed");
+    expect(scheduled).toBe("3000"); // the old budget scheduled back
+    // A new check doesn't suggest the same campaign again (cooldown counts the ad-group request for its campaign).
+    const again = await suggestForClient(d, { clientId: client, yesterday: WINDOW.to });
+    expect(again.created.find((c) => c.campaignId === "demo-campaign-d")).toBeUndefined();
+  });
+
+  it("several active ad groups, or ad groups that can't be read: no suggestion, with the reason", async () => {
+    const { client: c1 } = await demoClient("Test Client AG2");
+    await db.as(user(owner), (q) => q("insert into client_economics (workspace_id, client_id, gross_margin_pct) values ($1, $2, 40)", [ws, c1]));
+    const several = await suggestForClient({ ...deps(), writerFor: () => new DemoCampaignWriter(noCampaignBudget, groups(true)) }, { clientId: c1, yesterday: WINDOW.to });
+    expect(several.skipped.find((k) => k.campaignId === "demo-campaign-d")?.reason).toBe("several_active_ad_groups");
+
+    const { client: c2 } = await demoClient("Test Client AG3");
+    await db.as(user(owner), (q) => q("insert into client_economics (workspace_id, client_id, gross_margin_pct) values ($1, $2, 40)", [ws, c2]));
+    const denied = await suggestForClient({ ...deps(), writerFor: () => new DemoCampaignWriter(noCampaignBudget, async () => { throw new Error("tiktok_40001"); }) },
+      { clientId: c2, yesterday: WINDOW.to });
+    expect(denied.skipped.find((k) => k.campaignId === "demo-campaign-d")?.reason).toBe("adgroups_unavailable");
   });
 });
 

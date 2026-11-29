@@ -208,6 +208,7 @@ Daily store job (`/api/cron/stores`, 05:30 UTC = 08:30 Riyadh, separate from the
   - **2026-11-25: `GLIO_DEMO_MODE` turned off in production** (real client data present; the "Load demo data" buttons are gone).
   - **2026-11-26: TikTok answer for a period with no ads confirmed** (10–25 Sep 2026, owner's account): one account-totals row with spend "0.00" and impressions "0"; reconciliation "Matches the platform". Quiet days appear as zero rows per campaign.
   - Lesson for other platforms: request only the permissions the code calls, and name each API and its purpose in the description.
+  - **2026-11-29: ad-group permissions requested** (ADR-045): Ads management → Ad group → **Read Ad Groups** + **Create and update ad groups** (Ads management now 4). Reason given (495 chars): budgets live on ad groups; `/adgroup/get/` to read daily budgets/status, `/adgroup/budget/update/` only, after the advertiser approves each change; GLIO never creates campaigns or ad groups. Status: **under review**. After approval: each advertiser reconnects ("Connect more accounts or reconnect") so the token carries the new permissions.
   - Profile description used for the first resubmission attempt: "GLIO (glioagency.org) is the trading name of Sutoor AlMustaqbaliyya Agency for Commercial Services, Commercial Registration 7042386917, Kingdom of Saudi Arabia. The legal name, brand and CR number are shown together in the footer of glioagency.org and in its privacy policy. Our email domain is glioagency.org. We are a digital marketing agency that manages TikTok advertising for Saudi businesses; our platform at glioagency.org reads reporting data and, only after a client's approval, changes campaign status or budgets on the ad accounts our clients authorise."
 - After approval the portal shows the **App ID** and **Secret**. Put them in Vercel as `TIKTOK_APP_ID` (Config) and `TIKTOK_APP_SECRET` (**Secret**); never in chat, code or logs.
 - **Connection flow (built 2026-11-22, ADR-016):** client page → "Connect TikTok" → TikTok authorization → `/integrations/tiktok/callback` → accounts attached to the client, token in Supabase Vault → **the last 30 days are synced right away** (ADR-030; if that fails the accounts stay connected and the page says why) → the daily job keeps the last 7 days fresh; "Sync TikTok data" syncs any other period.
@@ -453,6 +454,15 @@ select
   pg_get_constraintdef(oid) like '%snapchat%'                       as picker_allows_snapchat, -- expect true
   (select count(*) from pg_policies where schemaname = 'public')    as policies                -- expect 57
 from pg_constraint where conname = 'pending_ad_connections_platform_check';
+```
+
+### Diagnostic for 20261129000001_adgroup_budgets
+
+```sql
+select
+  (select pg_get_constraintdef(oid) like '%adgroup.budget%' from pg_constraint where conname = 'approval_requests_kind_check')        as kind_ok,   -- expect true
+  (select pg_get_constraintdef(oid) like '%adgroup%' from pg_constraint where conname = 'approval_requests_target_type_check')       as target_ok, -- expect true
+  (select count(*) from pg_policies where schemaname = 'public')                                                                    as policies;  -- expect 57
 ```
 
 ## Migration log

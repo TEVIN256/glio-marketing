@@ -20,10 +20,16 @@ export function describeChange(r: ApprovalRow, currency: string | null, lang: La
     const b = currency && /^\d+$/.test(minor) ? formatMoney(BigInt(minor), currency, lang, "latn") : minor;
     return t.kindBudget.replace("{c}", name).replace("{b}", b);
   }
+  if (r.kind === "adgroup.budget") {
+    const minor = String(r.payload?.budget_minor ?? "");
+    const b = currency && /^\d+$/.test(minor) ? formatMoney(BigInt(minor), currency, lang, "latn") : minor;
+    const campaign = String((r.payload?.evidence as { campaign_name?: string } | undefined)?.campaign_name ?? "");
+    return t.kindAdgroupBudget.replace("{g}", name).replace("{c}", campaign || "—").replace("{b}", b);
+  }
   return r.kind;
 }
 
-export interface StateLike { status?: string | null; budgetMinor?: string | null }
+export interface StateLike { status?: string | null; budgetMinor?: string | null; scheduledBudgetMinor?: string | null }
 
 /** "On · SAR 150.00" */
 export function describeState(s: StateLike | null, currency: string | null, lang: Lang, t: Dict): string {
@@ -32,6 +38,7 @@ export function describeState(s: StateLike | null, currency: string | null, lang
   if (s.status === "ENABLE") parts.push(t.statusOn);
   if (s.status === "DISABLE") parts.push(t.statusOff);
   if (s.budgetMinor && currency) parts.push(formatMoney(BigInt(s.budgetMinor), currency, lang, "latn"));
+  if (s.scheduledBudgetMinor && currency) parts.push(t.stateScheduled.replace("{b}", formatMoney(BigInt(s.scheduledBudgetMinor), currency, lang, "latn")));
   return parts.join(" · ") || "—";
 }
 
@@ -39,6 +46,7 @@ interface EvidenceLike {
   rule?: string; window?: { from: string; to: string }; currency?: string; spend_minor?: string; conversions?: string;
   cpa_minor?: string; client_cpa_minor?: string; current_budget_minor?: string; new_budget_minor?: string; limited_by_guardrail?: boolean;
   roas_x100?: number; break_even_roas_x100?: number; gross_margin_pct?: string; days_at_budget?: number; purchase_value_minor?: string;
+  adgroup_id?: string; adgroup_name?: string;
 }
 
 /** 1123 -> "11.23" (ROAS stored x100). */
@@ -64,7 +72,8 @@ export function describeReason(r: { reason: string | null; payload: Record<strin
     cut_budget_low_roas: t.sgCutRoas, raise_budget_high_roas: t.sgRaiseRoas,
   }[e.rule as "pause_no_conversions"];
   if (!template) return r.reason;
-  const text = template.replace(/\{(\w+)\}/g, (_, k: string) => vars[k] ?? "");
+  let text = template.replace(/\{(\w+)\}/g, (_, k: string) => vars[k] ?? "");
+  if (e.adgroup_id) text = `${text} ${t.sgAdgroupNote.replace("{g}", e.adgroup_name ?? e.adgroup_id)}`;
   return e.limited_by_guardrail ? `${text} ${t.sgLimited}` : text;
 }
 
@@ -75,6 +84,7 @@ export const SKIP_REASONS = [
   "no_conversions_below_pause_spend", "below_min_spend", "single_converting_campaign", "high_cpa_too_few_conversions",
   "low_cpa_too_few_conversions", "within_range", "no_spend",
   "no_purchase_value", "low_roas_too_few_conversions", "high_roas_too_few_conversions", "roas_within_range", "not_budget_limited",
+  "adgroups_unavailable", "several_active_ad_groups",
 ] as const;
 
 export interface SkippedCampaign {

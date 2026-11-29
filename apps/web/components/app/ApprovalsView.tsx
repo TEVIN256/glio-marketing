@@ -151,7 +151,7 @@ export function ApprovalsView({ ws, workspaceName, rows, clients, accounts, user
                     <input id={`note-${r.id}`} name="note" placeholder={t.noteLabel} maxLength={500} />
                     <div className="approval-buttons">
                       <button type="submit" name="decision" value="approve">
-                        {r.kind === "campaign.pause" ? t.approvePause : r.kind === "campaign.enable" ? t.approveEnable : r.kind === "campaign.budget" ? t.approveBudget : t.approveRun}
+                        {r.kind === "campaign.pause" ? t.approvePause : r.kind === "campaign.enable" ? t.approveEnable : r.kind === "campaign.budget" || r.kind === "adgroup.budget" ? t.approveBudget : t.approveRun}
                       </button>
                       <button type="submit" name="decision" value="reject" className="secondary">{t.reject}</button>
                     </div>

@@ -1,4 +1,5 @@
 import { addDays, minorToDecimalString, minorUnitDigits } from "@glio/core";
+import type { AdGroupState } from "@glio/connectors";
 import { type ExecutorDeps, campaignAccess } from "./approvals.ts";
 import { clientValueSources } from "./value-sources.ts";
 
@@ -74,6 +75,11 @@ export interface Evidence {
   break_even_roas_x100?: number;
   gross_margin_pct?: string;
   days_at_budget?: number;
+  /** Budget held by the campaign's only active ad group (ADR-045): scheduled from the next day. */
+  adgroup_id?: string;
+  adgroup_name?: string;
+  campaign_name?: string;
+  scheduled?: boolean;
   thresholds: Record<string, number>;
 }
 
@@ -117,6 +123,11 @@ const divRound = (n: bigint, d: bigint) => (n * 2n + d) / (2n * d);
 const x100 = (v?: number) => (v === undefined ? "" : `${Math.floor(v / 100)}.${String(v % 100).padStart(2, "0")}`);
 
 function englishReason(e: Evidence): string {
+  const base = englishReasonCore(e);
+  return e.adgroup_id ? `${base.replace(/\.$/, "")} for ad group ${e.adgroup_name ?? e.adgroup_id}, from 00:00 tomorrow.` : base;
+}
+
+function englishReasonCore(e: Evidence): string {
   const m = (v?: string) => (v === undefined ? "" : `${e.currency} ${minorToDecimalString(BigInt(v), e.currency)}`);
   const w = `${e.window.from} to ${e.window.to}`;
   if (e.rule === "cut_budget_low_roas") {
@@ -197,13 +208,13 @@ export async function suggestForClient(
   // Campaigns with an open request, or a recent decision on a suggestion: leave them alone.
   const busy = new Set(
     (await deps.db.query(
-      `select ad_account_id, target_id from public.approval_requests
+      `select ad_account_id, coalesce(payload ->> 'campaign_id', target_id) as campaign_id from public.approval_requests
        where client_id = $1 and (
          status in ('pending', 'approved', 'executing')
          or (requested_by_agent is not null and coalesce(executed_at, decided_at, created_at) > now() - ($2 || ' days')::interval)
        )`,
       [args.clientId, String(COOLDOWN_DAYS)],
-    )).map((r) => `${r.ad_account_id}:${r.target_id}`),
+    )).map((r) => `${r.ad_account_id}:${r.campaign_id}`), // ad-group requests count for their campaign
   );
   const [guard] = await deps.db.query(
     "select max_daily_budget_minor::text as max, max_budget_increase_pct as pct from public.client_guardrails where client_id = $1",
@@ -275,9 +286,10 @@ export async function suggestForClient(
 
       // Current state from the platform (or the demo account's last known state).
       let state;
+      let access: Awaited<ReturnType<typeof campaignAccess>>;
       try {
-        const { writer, target } = await campaignAccess(deps, c.adAccountId, c.campaignId);
-        state = await writer.getCampaign(target);
+        access = await campaignAccess(deps, c.adAccountId, c.campaignId);
+        state = await access.writer.getCampaign(access.target);
       } catch {
         skip("state_unavailable");
         continue;
@@ -308,8 +320,23 @@ export async function suggestForClient(
       const payload: Record<string, unknown> = {};
 
       if (rule !== "pause_no_conversions") {
-        if (state.budgetMinor === null) { skip("no_daily_budget"); continue; }
-        const current = BigInt(state.budgetMinor);
+        // The daily budget is on the campaign, or (campaign without a budget) on its only active ad group (ADR-045).
+        let adgroup: AdGroupState | null = null;
+        if (state.budgetMinor === null) {
+          if (!access.writer.getAdGroups) { skip("no_daily_budget"); continue; }
+          let groups: AdGroupState[];
+          try {
+            groups = await access.writer.getAdGroups(access.target);
+          } catch {
+            skip("adgroups_unavailable");
+            continue;
+          }
+          const active = groups.filter((g) => g.status === "ENABLE");
+          if (active.length > 1) { skip("several_active_ad_groups"); continue; }
+          if (active.length === 0 || active[0]!.budgetMinor === null) { skip("no_daily_budget"); continue; }
+          adgroup = active[0]!;
+        }
+        const current = BigInt(adgroup ? adgroup.budgetMinor! : state.budgetMinor!);
         let next: bigint;
         if (rule === "raise_budget_high_roas") {
           // Only when the budget is what holds it back: spent >= 90% of today's daily budget on >= 5 of the 7 days.
@@ -332,8 +359,15 @@ export async function suggestForClient(
           if (step < BigInt(s.stepPct)) evidence.limited_by_guardrail = true;
           if (next <= current) { skip("at_guardrail"); continue; }
         }
-        kind = "campaign.budget";
+        kind = adgroup ? "adgroup.budget" : "campaign.budget";
         payload.budget_minor = String(next);
+        if (adgroup) {
+          payload.campaign_id = c.campaignId;
+          evidence.adgroup_id = adgroup.adgroupId;
+          evidence.adgroup_name = adgroup.name ?? undefined;
+          evidence.campaign_name = c.name ?? state.name ?? undefined;
+          evidence.scheduled = true;
+        }
         evidence.current_budget_minor = String(current);
         evidence.new_budget_minor = String(next);
         evidence.cpa_minor = String(divRound(c.spend * SCALE, c.conv));
@@ -344,9 +378,11 @@ export async function suggestForClient(
       const [created] = await deps.db.query(
         `insert into public.approval_requests
            (workspace_id, client_id, kind, payload, requested_by_agent, ad_account_id, target_type, target_id, target_name, reason, expires_at)
-         values ($1, $2, $3, $4, $5, $6, 'campaign', $7, $8, $9, now() + ($10 || ' hours')::interval) returning id`,
-        [client.workspace_id, client.id, kind, JSON.stringify(payload), isRoas ? ROAS_RULES_AGENT : RULES_AGENT, c.adAccountId, c.campaignId,
-          c.name ?? state.name, englishReason(evidence), String(SUGGESTION_TTL_HOURS)],
+         values ($1, $2, $3, $4, $5, $6, $11, $7, $8, $9, now() + ($10 || ' hours')::interval) returning id`,
+        [client.workspace_id, client.id, kind, JSON.stringify(payload), isRoas ? ROAS_RULES_AGENT : RULES_AGENT, c.adAccountId,
+          kind === "adgroup.budget" ? evidence.adgroup_id : c.campaignId,
+          kind === "adgroup.budget" ? (evidence.adgroup_name ?? evidence.adgroup_id) : (c.name ?? state.name),
+          englishReason(evidence), String(SUGGESTION_TTL_HOURS), kind === "adgroup.budget" ? "adgroup" : "campaign"],
       );
       await deps.db.query(
         `insert into public.audit_log (workspace_id, actor_kind, actor_label, action, entity_type, entity_id, metadata)

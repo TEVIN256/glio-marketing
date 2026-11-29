@@ -41,7 +41,7 @@ export async function GET(request: NextRequest) {
     );
     for (const c of clients) {
       try {
-        await syncClientAds(db, c.workspace_id, c.client_id, addDays(yesterday, -6), yesterday);
+        await syncClientAds(db, c.workspace_id, c.client_id, addDays(yesterday, -6), yesterday, "scheduled");
         refreshed.push({ client: c.client_id, ok: true });
       } catch (err) {
         refreshed.push({ client: c.client_id, ok: false, code: describeError(err).code });

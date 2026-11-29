@@ -26,7 +26,7 @@ export function depsFor(db: SqlExecutor, platform: AdPlatform): { connector: Rep
  */
 export async function syncClientAds(
   db: SqlExecutor, ws: string, client: string, from: string, to: string,
-  kind: "manual" | "backfill" = "manual", platform?: AdPlatform,
+  kind: "manual" | "backfill" | "scheduled" = "manual", platform?: AdPlatform,
 ): Promise<number> {
   const platforms = configuredAdPlatforms().filter((p) => !platform || p === platform);
   if (platforms.length === 0) return 0;

@@ -144,6 +144,17 @@ export async function databaseChecks(db: SqlExecutor): Promise<Check[]> {
     where status = 'failed' and coalesce(executed_at, decided_at, created_at) > now() - interval '7 days' order by 1 desc limit 20`);
   const [stuck] = await db.query("select count(*)::int as n from public.sync_runs where status = 'running' and started_at < now() - interval '15 minutes'");
   rows.push({ group: "Recent failures (7 days)", name: "Syncs stuck in 'running'", status: stuck!.n ? "warn" : "ok", detail: String(stuck!.n) });
+  // The 08:00 Riyadh daily job records its ad syncs as 'scheduled' (button presses are 'manual').
+  const [sched] = await db.query(
+    `select max(started_at) as at, count(*) filter (where started_at > now() - interval '26 hours')::int as recent
+     from public.sync_runs where kind = 'scheduled'`);
+  const [active] = await db.query("select count(*)::int as n from public.ad_accounts where status = 'active' and platform in ('tiktok', 'snapchat')");
+  rows.push({
+    group: "Recent failures (7 days)", name: "Daily job ran in the last 26 hours (ad syncs)",
+    status: !active!.n ? "info" : sched!.recent > 0 ? "ok" : "warn",
+    detail: sched!.at ? `last scheduled sync ${riyadhDateTime(new Date(sched!.at).toISOString())} (Riyadh)`
+      : "no scheduled sync recorded yet (the daily job records them from 2026-11-30)",
+  });
   return rows;
 }
 

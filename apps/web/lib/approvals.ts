@@ -64,7 +64,7 @@ export const isSuggestion = (r: { requested_by_agent: string | null }) => Boolea
 export const SKIP_REASONS = [
   "incomplete_data", "open_or_recent_request", "state_unavailable", "not_running", "no_daily_budget", "budget_too_small", "at_guardrail",
   "no_conversions_below_pause_spend", "below_min_spend", "single_converting_campaign", "high_cpa_too_few_conversions",
-  "low_cpa_too_few_conversions", "within_range",
+  "low_cpa_too_few_conversions", "within_range", "no_spend",
 ] as const;
 
 export interface SkippedCampaign {

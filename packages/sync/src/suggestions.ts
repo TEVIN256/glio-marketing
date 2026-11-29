@@ -204,7 +204,8 @@ export async function suggestForClient(
       if (!rule) {
         // Say why, with the numbers, so the thresholds can be checked against real campaigns.
         const ratio = detail.cpaPct;
-        if (c.conv === 0n) skip("no_conversions_below_pause_spend");
+        if (c.spend === 0n) skip("no_spend");
+        else if (c.conv === 0n) skip("no_conversions_below_pause_spend");
         else if (c.spend < minSpend) skip("below_min_spend");
         else if (withConv < 2) skip("single_converting_campaign");
         else if (ratio !== null && ratio >= s.highCpaPct) skip("high_cpa_too_few_conversions");

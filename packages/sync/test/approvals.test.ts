@@ -118,6 +118,14 @@ describe("M7 gate: approval executor", () => {
     tiktok.state.get("cmp-2")!.budgetMinor = "20000";
   });
 
+  it("refuses a GLIO suggestion whose budget was changed in the platform since it was made; a typed request has no such check", async () => {
+    const id = await propose("campaign.budget", "cmp-2", { budget_minor: "24000", evidence: { current_budget_minor: "18000" } });
+    await approve(id);
+    expect(await executeApproval(deps(), { approvalId: id, executedBy: owner })).toMatchObject({ status: "failed", errorCode: "BUDGET_CHANGED" });
+    expect(tiktok.writes.filter((w) => w.startsWith("budget"))).toEqual([]);
+    expect(tiktok.state.get("cmp-2")!.budgetMinor).toBe("20000");
+  });
+
   it("applies an allowed budget change, then undo restores the previous budget (and is refused twice)", async () => {
     const id = await propose("campaign.budget", "cmp-2", { budget_minor: "10000" }); // decrease
     await approve(id);

@@ -338,6 +338,8 @@ export async function suggestForClient(
           if (active.length > 1) { skip("several_active_ad_groups"); continue; }
           if (active.length === 0) { skip("no_active_ad_group"); continue; }
           if (active[0]!.budgetMinor === null) { skip("adgroup_no_daily_budget"); continue; }
+          // A change already scheduled for tomorrow (in Ads Manager or by GLIO) wins; suggest again once it applies.
+          if (active[0]!.scheduledBudgetMinor !== null && active[0]!.scheduledBudgetMinor !== active[0]!.budgetMinor) { skip("adgroup_change_scheduled"); continue; }
           adgroup = active[0]!;
         }
         const current = BigInt(adgroup ? adgroup.budgetMinor! : state.budgetMinor!);

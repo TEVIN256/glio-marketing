@@ -85,7 +85,7 @@ export const SKIP_REASONS = [
   "no_conversions_below_pause_spend", "below_min_spend", "single_converting_campaign", "high_cpa_too_few_conversions",
   "low_cpa_too_few_conversions", "within_range", "no_spend",
   "no_purchase_value", "low_roas_too_few_conversions", "high_roas_too_few_conversions", "roas_within_range", "not_budget_limited",
-  "adgroups_unavailable", "several_active_ad_groups", "no_active_ad_group", "adgroup_no_daily_budget",
+  "adgroups_unavailable", "several_active_ad_groups", "no_active_ad_group", "adgroup_no_daily_budget", "adgroup_change_scheduled",
 ] as const;
 
 export interface SkippedCampaign {

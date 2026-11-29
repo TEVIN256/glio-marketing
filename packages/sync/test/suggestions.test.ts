@@ -259,6 +259,20 @@ describe("ad-group budgets (ADR-045): campaign without a budget, one active ad g
     expect(scheduled).toBe("3600");
     expect(ran.after).toMatchObject({ adgroupId: "test-ag-d1", budgetMinor: "3000", scheduledBudgetMinor: "3600" });
 
+    // Approving again (a copy) after the budget moved in Ads Manager: refused, so their change isn't undone.
+    const { client: c3 } = await demoClient("Test Client AG4");
+    await db.as(user(owner), (q) => q("insert into client_economics (workspace_id, client_id, gross_margin_pct) values ($1, $2, 40)", [ws, c3]));
+    await suggestForClient({ ...d, writerFor: () => new DemoCampaignWriter(noCampaignBudget, groups()) }, { clientId: c3, yesterday: WINDOW.to });
+    const [r3] = await db.as(superuser, (q) => q("select id from approval_requests where client_id = $1 and target_id = 'test-ag-d1' and status = 'pending'", [c3]));
+    await db.as(user(owner), (q) => q("select public.decide_approval($1, true)", [r3!.id]));
+    const moved = { ...d, writerFor: () => new DemoCampaignWriter(noCampaignBudget, async (id) => (await groups()(id)).map((g) => ({ ...g, budgetMinor: "4500" }))) };
+    expect(await executeApproval(moved, { approvalId: r3!.id, executedBy: owner })).toMatchObject({ status: "failed", errorCode: "BUDGET_CHANGED" });
+    const pendingChange = { ...d, writerFor: () => new DemoCampaignWriter(noCampaignBudget, async (id) => (await groups()(id)).map((g) => ({ ...g, scheduledBudgetMinor: "2000" }))) };
+    const { client: c4 } = await demoClient("Test Client AG5");
+    await db.as(user(owner), (q) => q("insert into client_economics (workspace_id, client_id, gross_margin_pct) values ($1, $2, 40)", [ws, c4]));
+    expect((await suggestForClient(pendingChange, { clientId: c4, yesterday: WINDOW.to })).skipped.find((k) => k.campaignId === "demo-campaign-d")?.reason)
+      .toBe("adgroup_change_scheduled");
+
     const undo = await undoApproval(d, { approvalId: r!.id, userId: owner });
     expect(undo.status).toBe("executed");
     expect(scheduled).toBe("3000"); // the old budget scheduled back

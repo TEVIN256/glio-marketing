@@ -53,6 +53,12 @@ export const ERROR_HINTS: Record<string, { ar: string; en: string }> = {
   NO_RECIPIENTS: { ar: "أضف مستلمًا واحدًا على الأقل واحفظ أولًا.", en: "Add at least one recipient and save first." },
   GUARDRAIL_MAX_INCREASE: { ar: "الزيادة أكبر من الحد المسموح في التغيير الواحد (حدود الأمان).", en: "The increase is above the per-change limit (safety limits)." },
   GUARDRAIL_MAX_DAILY_BUDGET: { ar: "الميزانية أعلى من الحد الأقصى اليومي لهذا العميل (حدود الأمان).", en: "The budget is above this client's maximum daily budget (safety limits)." },
+  BUDGET_CHANGED: {
+    ar: "تغيّرت الميزانية في المنصة بعد أن أعدّ GLIO هذا الاقتراح، فلم يُنفَّذ حتى لا يُلغي ذلك التغيير. سيقترح GLIO من جديد بناءً على الميزانية الحالية.",
+    en: "The budget was changed in the platform after GLIO made this suggestion, so it wasn't applied (it would undo that change). GLIO will suggest again from the current budget.",
+  },
+  BUDGET_LOCK_TIME: { ar: "لا يقبل تيك توك تغيير الميزانية بين 23:55 و00:00؛ حاول بعد منتصف الليل.", en: "TikTok doesn't accept budget changes between 23:55 and 00:00; try after midnight." },
+  ADGROUP_NOT_FOUND: { ar: "لم يُعثر على المجموعة الإعلانية في الحملة.", en: "The ad group wasn't found in the campaign." },
   BUDGET_NOT_DAILY: { ar: "هذه الحملة لا تستخدم ميزانية يومية.", en: "This campaign doesn't use a daily budget." },
   ACCOUNT_NOT_ACTIVE: { ar: "الحساب الإعلاني غير نشط.", en: "The ad account isn't active." },
   UNDO_NOT_LATEST: { ar: "يوجد تغيير أحدث على هذه الحملة؛ تراجع عنه أولًا.", en: "A newer change to this campaign is in effect; undo that one first." },

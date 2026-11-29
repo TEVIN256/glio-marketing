@@ -135,6 +135,7 @@ export async function executeApproval(
     if (row.kind === "campaign.budget") {
       const next = BigInt(String(row.payload.budget_minor));
       if (before.budgetMinor === null) throw new ApprovalError("BUDGET_NOT_DAILY", "Campaign has no daily budget to change");
+      assertBudgetUnchanged(row, before.budgetMinor);
       const [g] = await deps.db.query(
         "select max_daily_budget_minor::text as max, max_budget_increase_pct as pct from public.client_guardrails where client_id = $1",
         [row.client_id],
@@ -174,6 +175,21 @@ export async function executeApproval(
 }
 
 /** The client's budget guardrails for a change from `current` to `next` (undo restores, so it skips the increase cap). */
+/**
+ * A GLIO suggestion was worked out from the budget at the time; if the budget (or, for an ad group, a scheduled change)
+ * is different when it is approved, someone changed it in the platform since. Executing would undo their change
+ * (e.g. turn their raise into a cut), so it is refused and the next check suggests again from the new budget.
+ */
+function assertBudgetUnchanged(row: Record<string, any>, current: string, scheduled: string | null = null) {
+  if (row.undo_of) return;
+  const evidence = row.payload.evidence as { current_budget_minor?: unknown } | undefined;
+  const expected = evidence?.current_budget_minor;
+  if (typeof expected !== "string") return; // a request a person typed, not a suggestion
+  if (current !== expected || (scheduled !== null && scheduled !== current)) {
+    throw new ApprovalError("BUDGET_CHANGED", "The budget was changed in the platform after GLIO made this suggestion");
+  }
+}
+
 async function checkBudgetGuardrails(db: SqlExecutor, clientId: string, current: bigint, next: bigint, isUndo: boolean) {
   const [g] = await db.query(
     "select max_daily_budget_minor::text as max, max_budget_increase_pct as pct from public.client_guardrails where client_id = $1",
@@ -217,6 +233,7 @@ async function executeAdGroupBudget(
     };
     before = await find();
     if (before.budgetMinor === null) throw new ApprovalError("BUDGET_NOT_DAILY", "The ad group has no daily budget to change");
+    assertBudgetUnchanged(row, before.budgetMinor, before.scheduledBudgetMinor);
     const next = BigInt(String(row.payload.budget_minor));
     await checkBudgetGuardrails(deps.db, row.client_id, BigInt(before.budgetMinor), next, Boolean(row.undo_of));
     await writer.scheduleAdGroupDailyBudget(target, row.target_id, String(next));

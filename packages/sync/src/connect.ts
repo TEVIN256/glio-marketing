@@ -24,6 +24,8 @@ export interface ConnectArgs {
   secretRef: string;
   accounts: AuthorizedAccount[];
   scopes?: string[];
+  /** When the platform says the token stops working (ISO); null/omitted = no time-based expiry known. */
+  tokenExpiresAt?: string | null;
 }
 
 export interface ConnectResult {
@@ -91,10 +93,11 @@ export async function connectAdAccounts(
         adAccountId = created!.id as string;
       }
       await q(
-        `insert into public.ad_account_credentials (ad_account_id, workspace_id, secret_ref, scopes, updated_at)
-         values ($1, $2, $3, $4, now())
-         on conflict (ad_account_id) do update set secret_ref = excluded.secret_ref, scopes = excluded.scopes, updated_at = now()`,
-        [adAccountId, args.workspaceId, args.secretRef, args.scopes ?? []],
+        `insert into public.ad_account_credentials (ad_account_id, workspace_id, secret_ref, scopes, expires_at, expiry_notified_at, updated_at)
+         values ($1, $2, $3, $4, $5, null, now())
+         on conflict (ad_account_id) do update set secret_ref = excluded.secret_ref, scopes = excluded.scopes,
+           expires_at = excluded.expires_at, expiry_notified_at = null, updated_at = now()`,
+        [adAccountId, args.workspaceId, args.secretRef, args.scopes ?? [], args.tokenExpiresAt ?? null],
       );
       await q(
         `insert into public.audit_log (workspace_id, actor_kind, actor_user_id, action, entity_type, entity_id, metadata)

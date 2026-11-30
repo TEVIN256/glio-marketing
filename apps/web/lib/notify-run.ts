@@ -1,5 +1,6 @@
-import { ResendMailer, notifyPendingApprovals } from "@glio/reports";
+import { ResendMailer, notifyExpiringConnections, notifyPendingApprovals } from "@glio/reports";
 import { renderApprovalEmail } from "./approval-email";
+import { renderExpiryEmail } from "./expiry-email";
 import { env } from "./env";
 import { describeError } from "./errors";
 import { serverDb } from "./server-db";
@@ -25,6 +26,26 @@ export async function notifyApprovals(args: { workspaceId?: string; excludeUserI
   } catch (err) {
     const d = describeError(err);
     console.error(JSON.stringify({ event: "approvals_notify_failed", code: d.code, error: d.message }));
+    return [];
+  }
+}
+
+/**
+ * SERVER ONLY. Email owners/managers about ad connections whose token expires within 7 days (or has),
+ * once per token (ADR-047). Never throws; does nothing when email isn't configured.
+ */
+export async function notifyExpiringTokens() {
+  if (!env.emailConfigured()) return [];
+  try {
+    const results = await notifyExpiringConnections({
+      db: serverDb(), mailer: new ResendMailer(env.resendApiKey()), from: env.reportsFrom(), replyTo: env.reportsReplyTo(),
+      render: (r) => renderExpiryEmail({ ...r, appUrl: env.appUrl(), contactEmail: env.reportsReplyTo() }),
+    });
+    if (results.length) console.info(JSON.stringify({ event: "token_expiry_notified", results }));
+    return results;
+  } catch (err) {
+    const d = describeError(err);
+    console.error(JSON.stringify({ event: "token_expiry_notify_failed", code: d.code, error: d.message }));
     return [];
   }
 }

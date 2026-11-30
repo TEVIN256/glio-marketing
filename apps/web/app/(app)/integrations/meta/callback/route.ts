@@ -18,8 +18,9 @@ export const maxDuration = 60;
  *
  * 1. The state must match the short-lived cookie set when "Connect Meta" was pressed.
  * 2. The signed-in user must still be an owner/manager of that client (checked under RLS).
- * 3. The code is exchanged server-side for the business's system-user token (doesn't expire; the
- *    business removes GLIO in Business settings → Connected apps). It goes to Supabase Vault only.
+ * 3. The code is exchanged server-side. A system-user token (doesn't expire) is kept as is; a user
+ *    token is swapped for a long-lived one. Meta's own expiry for it is saved (ADR-047). The token
+ *    goes to Supabase Vault only.
  * 4. The ad accounts the business assigned to GLIO are listed. One: attached at once. Several: the
  *    owner chooses on /integrations/select/<id>.
  * 5. The last 30 complete days are synced right away.
@@ -54,7 +55,10 @@ export async function GET(request: NextRequest) {
     const token = await connector.exchangeCode({
       appId: env.metaAppId(), appSecret: env.metaAppSecret(), redirectUri: env.metaRedirectUri(), code,
     });
-    const accounts = await connector.listAdAccounts(token.accessToken);
+    // A user token is swapped for a long-lived one; Meta then says when it stops working (ADR-047).
+    const kept = await connector.keepableToken({ appId: env.metaAppId(), appSecret: env.metaAppSecret(), token: token.accessToken });
+    const tokenExpiresAt = kept.expiresAt ? kept.expiresAt.toISOString() : null;
+    const accounts = await connector.listAdAccounts(kept.accessToken);
     if (accounts.length === 0) return go(`${base}?e=meta&code=META_NO_ACCOUNTS`);
 
     const db = serverDb();
@@ -63,7 +67,7 @@ export async function GET(request: NextRequest) {
     if (authorised.length > 1) {
       const id = await createPendingConnection(
         { db, secrets },
-        { workspaceId: pending.ws, clientId: pending.client, userId: access.user.id, platform: "meta", accessToken: token.accessToken, accounts: authorised },
+        { workspaceId: pending.ws, clientId: pending.client, userId: access.user.id, platform: "meta", accessToken: kept.accessToken, accounts: authorised, tokenExpiresAt },
       );
       return go(`/integrations/select/${id}`);
     }
@@ -71,7 +75,7 @@ export async function GET(request: NextRequest) {
       { db, secrets },
       {
         workspaceId: pending.ws, clientId: pending.client, userId: access.user.id, platform: "meta",
-        accessToken: token.accessToken, secretRef: newSecretRef("meta"), accounts: authorised, scopes: ["ads_read"],
+        accessToken: kept.accessToken, secretRef: newSecretRef("meta"), accounts: authorised, scopes: ["ads_read"], tokenExpiresAt,
       },
     );
     return go(`${base}?${await finishAdConnection(db, pending.ws, pending.client, result, "meta")}`);

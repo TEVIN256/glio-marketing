@@ -31,16 +31,20 @@ export interface PendingConnection {
 
 export async function createPendingConnection(
   deps: Deps,
-  args: { workspaceId: string; clientId: string; userId: string; platform: AdPlatform; accessToken: string; accounts: AuthorizedAccount[] },
+  args: {
+    workspaceId: string; clientId: string; userId: string; platform: AdPlatform; accessToken: string; accounts: AuthorizedAccount[];
+    /** When the token stops working (ISO), carried to the connection; null/omitted = unknown or none. */
+    tokenExpiresAt?: string | null;
+  },
 ): Promise<string> {
   const secretRef = newSecretRef(args.platform);
   await deps.secrets.put(secretRef, args.accessToken);
   const accounts = args.accounts.map((a) => ({ externalId: a.externalId, name: a.name, currency: a.currency, timezone: a.timezone }));
   try {
     const [row] = await deps.db.query(
-      `insert into public.pending_ad_connections (workspace_id, client_id, user_id, platform, secret_ref, accounts, expires_at)
-       values ($1, $2, $3, $4, $5, $6, now() + ($7 || ' minutes')::interval) returning id`,
-      [args.workspaceId, args.clientId, args.userId, args.platform, secretRef, JSON.stringify(accounts), String(PENDING_MINUTES)],
+      `insert into public.pending_ad_connections (workspace_id, client_id, user_id, platform, secret_ref, accounts, expires_at, token_expires_at)
+       values ($1, $2, $3, $4, $5, $6, now() + ($7 || ' minutes')::interval, $8) returning id`,
+      [args.workspaceId, args.clientId, args.userId, args.platform, secretRef, JSON.stringify(accounts), String(PENDING_MINUTES), args.tokenExpiresAt ?? null],
     );
     return row!.id as string;
   } catch (err) {
@@ -86,7 +90,7 @@ async function takePending(db: SqlExecutor, args: { id: string; userId: string }
   if (!/^[0-9a-f-]{36}$/i.test(args.id)) return null;
   const [row] = await db.query(
     `delete from public.pending_ad_connections where id = $1 and user_id = $2 and expires_at > now()
-     returning workspace_id, client_id, platform, secret_ref, accounts`,
+     returning workspace_id, client_id, platform, secret_ref, accounts, token_expires_at`,
     [args.id, args.userId],
   );
   return row ?? null;
@@ -113,6 +117,7 @@ export async function confirmPendingConnection(
       : await connectAdAccounts(deps, {
           workspaceId: row.workspace_id, clientId: row.client_id, userId: args.userId, platform: row.platform,
           accessToken: await deps.secrets.get(row.secret_ref), secretRef: row.secret_ref, accounts: chosen,
+          tokenExpiresAt: row.token_expires_at ? new Date(row.token_expires_at).toISOString() : null,
         });
     return { ...result, workspaceId: row.workspace_id, clientId: row.client_id };
   } finally {

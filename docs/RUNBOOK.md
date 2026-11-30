@@ -489,6 +489,15 @@ select
   (select count(*) from pg_policies where schemaname = 'public')                                                              as policies;   -- expect 57
 ```
 
+### Diagnostic for 20261130000002_token_expiry
+
+```sql
+select
+  exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'ad_account_credentials' and column_name = 'expiry_notified_at') as credentials_ok, -- expect true
+  exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'pending_ad_connections' and column_name = 'token_expires_at')    as picker_ok,      -- expect true
+  (select count(*) from pg_policies where schemaname = 'public')                                                                                                   as policies;       -- expect 57
+```
+
 ## Migration log
 
 Supabase org GLIO MARKETING, free plan.

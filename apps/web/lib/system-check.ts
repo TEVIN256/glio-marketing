@@ -158,6 +158,19 @@ export async function databaseChecks(db: SqlExecutor): Promise<Check[]> {
     detail: sched!.at ? `last scheduled sync ${riyadhDateTime(new Date(sched!.at).toISOString())} (Riyadh)`
       : "no scheduled sync recorded yet (the daily job records them from 2026-11-30)",
   });
+  // Tokens with a known expiry (Meta user tokens, ADR-047): owners/managers are emailed 7 days ahead.
+  const [exp] = await db.query(
+    `select count(*) filter (where c.expires_at <= now())::int as expired,
+            count(*) filter (where c.expires_at > now() and c.expires_at <= now() + interval '14 days')::int as soon,
+            min(c.expires_at) filter (where c.expires_at > now()) as next
+     from public.ad_account_credentials c join public.ad_accounts a on a.id = c.ad_account_id and a.status = 'active'
+     where c.expires_at is not null`);
+  rows.push({
+    group: "Recent failures (7 days)", name: "Ad connections expiring within 14 days",
+    status: exp!.expired ? "bad" : exp!.soon ? "warn" : "ok",
+    detail: exp!.expired ? `${exp!.expired} expired: reconnect on the client page` : exp!.soon ? `${exp!.soon} expire soon: reconnect on the client page`
+      : exp!.next ? `none; next expiry ${riyadhDateTime(new Date(exp!.next).toISOString())} (Riyadh)` : "none with a time limit",
+  });
   return rows;
 }
 

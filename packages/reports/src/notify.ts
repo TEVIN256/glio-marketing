@@ -115,3 +115,87 @@ export async function notifyPendingApprovals(
   }
   return results;
 }
+
+/** An ad platform connection whose token stops working soon (or already did). */
+export interface ExpiringConnection {
+  ad_account_id: string;
+  workspace_id: string;
+  client_id: string;
+  client_name: string;
+  platform: string;
+  account_name: string | null;
+  external_id: string;
+  expires_at: string;
+}
+
+export interface ExpiryNotifyDeps {
+  db: SqlExecutor;
+  mailer: Mailer;
+  from: string;
+  replyTo: string;
+  render: (args: { workspaceId: string; workspaceName: string; items: ExpiringConnection[] }) => RenderedNotification;
+}
+
+/** Days before a token's expiry when owners/managers are emailed (ADR-047). */
+export const TOKEN_EXPIRY_NOTICE_DAYS = 7;
+
+/**
+ * "Reconnect before it stops" emails: every active ad account whose token expires within
+ * TOKEN_EXPIRY_NOTICE_DAYS (or has expired) and hasn't been announced, to the workspace's owners and
+ * managers (the people who can reconnect). Sent once per token (ad_account_credentials
+ * .expiry_notified_at; a reconnect clears it). If every send fails, it is retried next time.
+ */
+export async function notifyExpiringConnections(deps: ExpiryNotifyDeps): Promise<NotifyResult[]> {
+  const items = (await deps.db.query(
+    `select a.id as ad_account_id, a.workspace_id, a.client_id, c.name as client_name, a.platform, a.name as account_name,
+            a.external_id, cr.expires_at::text as expires_at
+     from public.ad_account_credentials cr
+     join public.ad_accounts a on a.id = cr.ad_account_id and a.status = 'active'
+     join public.clients c on c.id = a.client_id
+     where cr.expires_at is not null and cr.expiry_notified_at is null
+       and cr.expires_at <= now() + ($1 || ' days')::interval
+     order by a.workspace_id, cr.expires_at`,
+    [String(TOKEN_EXPIRY_NOTICE_DAYS)],
+  )) as ExpiringConnection[];
+
+  const results: NotifyResult[] = [];
+  for (const ws of new Set(items.map((i) => i.workspace_id))) {
+    const wsItems = items.filter((i) => i.workspace_id === ws);
+    const ids = wsItems.map((i) => i.ad_account_id);
+    const [workspace] = await deps.db.query("select name from public.workspaces where id = $1", [ws]);
+    const people = await deps.db.query(
+      `select u.id, u.email from public.memberships m join auth.users u on u.id = m.user_id
+       where m.workspace_id = $1 and m.role in ('owner', 'manager') and u.email is not null order by u.email`,
+      [ws],
+    );
+    const result: NotifyResult = { workspaceId: ws, items: wsItems.length, recipients: people.length, sent: 0, failed: 0 };
+    if (people.length > 0) {
+      const email = deps.render({ workspaceId: ws, workspaceName: workspace?.name ?? "", items: wsItems });
+      const batch = createHash("sha256").update(wsItems.map((i) => `${i.ad_account_id}@${i.expires_at}`).join(",")).digest("hex").slice(0, 16);
+      for (const p of people) {
+        try {
+          await deps.mailer.send({
+            from: deps.from, to: p.email, replyTo: deps.replyTo, subject: email.subject, html: email.html, text: email.text,
+            idempotencyKey: `glio-token-expiry-${batch}-${p.id}`,
+          });
+          result.sent++;
+        } catch {
+          result.failed++;
+        }
+      }
+    }
+    if (people.length === 0 || result.sent > 0) {
+      await deps.db.query(
+        "update public.ad_account_credentials set expiry_notified_at = now() where ad_account_id = any($1::uuid[]) and expiry_notified_at is null",
+        [ids],
+      );
+      await deps.db.query(
+        `insert into public.audit_log (workspace_id, actor_kind, actor_label, action, entity_type, entity_id, metadata)
+         values ($1::uuid, 'system', 'notifier', 'connection.expiry_notified', 'workspace', $1::text, $2)`,
+        [ws, JSON.stringify({ accounts: ids.length, recipients: people.length, sent: result.sent, failed: result.failed })],
+      );
+    }
+    results.push(result);
+  }
+  return results;
+}

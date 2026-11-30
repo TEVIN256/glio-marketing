@@ -173,3 +173,35 @@ describe("Meta errors say what to do", () => {
     expect(e.platform).toBe("meta");
   });
 });
+
+describe("Meta token lifetime (ADR-047)", () => {
+  it("a user token is swapped for a long-lived one, then Meta's own expiry is read", async () => {
+    const exp = Math.floor(Date.parse("2027-01-29T08:00:00Z") / 1000);
+    const { fetch, calls } = fakeMeta((u) => {
+      if (u.pathname.endsWith("/debug_token")) {
+        const long = u.searchParams.get("input_token") === "test-long-user-token";
+        return { body: { data: { type: "USER", is_valid: true, expires_at: long ? exp : Math.floor(Date.now() / 1000) + 3600 } } };
+      }
+      return { body: { access_token: "test-long-user-token", token_type: "bearer", expires_in: 5183944 } };
+    });
+    const kept = await new MetaConnector({ fetch }).keepableToken({ appId: "app1", appSecret: "sec", token: "test-short-user-token" });
+    expect(kept).toEqual({ accessToken: "test-long-user-token", type: "USER", expiresAt: new Date(exp * 1000) });
+    const swap = new URL(calls[1]!.url);
+    expect(swap.pathname).toBe("/v27.0/oauth/access_token");
+    expect(Object.fromEntries(swap.searchParams)).toEqual({
+      grant_type: "fb_exchange_token", client_id: "app1", client_secret: "sec", fb_exchange_token: "test-short-user-token",
+    });
+    const debug = new URL(calls[0]!.url);
+    expect(debug.pathname).toBe("/v27.0/debug_token");
+    expect(debug.searchParams.get("access_token")).toBe("app1|sec"); // the app token Meta documents for debug_token (server-side only)
+  });
+
+  it("a system-user token is kept as is; expires_at 0 means no time-based expiry; an invalid token is refused", async () => {
+    const sys = fakeMeta(() => ({ body: { data: { type: "SYSTEM_USER", is_valid: true, expires_at: 0 } } }));
+    expect(await new MetaConnector({ fetch: sys.fetch }).keepableToken({ appId: "a", appSecret: "s", token: "test-bisu" }))
+      .toEqual({ accessToken: "test-bisu", type: "SYSTEM_USER", expiresAt: null });
+    expect(sys.calls).toHaveLength(1);
+    const bad = fakeMeta(() => ({ body: { data: { type: "SYSTEM_USER", is_valid: false, expires_at: 0 } } }));
+    await expect(new MetaConnector({ fetch: bad.fetch }).keepableToken({ appId: "a", appSecret: "s", token: "t" })).rejects.toMatchObject({ code: "META_TOKEN_FAILED" });
+  });
+});

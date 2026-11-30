@@ -126,6 +126,71 @@ export class MetaConnector implements ReportingConnector {
   }
 
   /**
+   * What Meta says about a token (facebook-login/guides/advanced/manual-flow → Inspecting Access Tokens):
+   * GET /debug_token?input_token=<token>&access_token=<app id>|<app secret> (an app token, server-side
+   * only). `expires_at` 0 = no time-based expiry (Meta: Standard-access Marketing API apps and system
+   * users get tokens that "do not expire based on time"). Never logged.
+   */
+  async inspectToken(args: { appId: string; appSecret: string; token: string }): Promise<{ type: string | null; valid: boolean; expiresAt: Date | null }> {
+    const q = new URLSearchParams({ input_token: args.token, access_token: `${args.appId}|${args.appSecret}` });
+    let res;
+    try {
+      res = await this.fetchImpl(`${this.apiBase}/debug_token?${q.toString()}`, { method: "GET", headers: { Accept: "application/json" } });
+    } catch {
+      throw new PlatformError("Could not reach Meta", "meta", "META_NETWORK", true);
+    }
+    const body = (await res.json().catch(() => null)) as Json | null;
+    if (res.status !== 200 || !body || body.error) throw errorFrom(res.status, body);
+    const data = (body.data ?? {}) as Json;
+    const exp = Number(data.expires_at);
+    return {
+      type: str(data.type),
+      valid: data.is_valid === true,
+      expiresAt: Number.isFinite(exp) && exp > 0 ? new Date(exp * 1000) : null,
+    };
+  }
+
+  /**
+   * Web-login user tokens are short-lived (1-2 hours); swap one for a long-lived token (about 60 days,
+   * or no time-based expiry for Standard-access Marketing API apps): GET /oauth/access_token
+   * ?grant_type=fb_exchange_token&client_id&client_secret&fb_exchange_token (get-long-lived).
+   */
+  async longLivedUserToken(args: { appId: string; appSecret: string; token: string }): Promise<MetaToken> {
+    const q = new URLSearchParams({ grant_type: "fb_exchange_token", client_id: args.appId, client_secret: args.appSecret, fb_exchange_token: args.token });
+    let res;
+    try {
+      res = await this.fetchImpl(`${this.apiBase}/oauth/access_token?${q.toString()}`, { method: "GET", headers: { Accept: "application/json" } });
+    } catch {
+      throw new PlatformError("Could not reach Meta's sign-in service", "meta", "META_NETWORK", true);
+    }
+    const body = (await res.json().catch(() => null)) as Json | null;
+    if (res.status !== 200 || !body || body.error) {
+      const err = errorFrom(res.status, body);
+      if (err.retryable) throw err;
+      throw new PlatformError(`Meta refused the long-lived token request (${err.code})`, "meta", "META_TOKEN_FAILED", false);
+    }
+    const accessToken = str(body.access_token);
+    if (!accessToken) throw new PlatformError("Meta's token response is missing the token", "meta", "META_TOKEN_FAILED", false);
+    const expiresIn = Number(body.expires_in);
+    return { accessToken, expiresIn: Number.isFinite(expiresIn) && expiresIn > 0 ? expiresIn : null };
+  }
+
+  /**
+   * After the code exchange: a USER token is swapped for a long-lived one; then Meta is asked when the
+   * token stops working (null = no time-based expiry). A system-user token is kept as it is.
+   */
+  async keepableToken(args: { appId: string; appSecret: string; token: string }): Promise<{ accessToken: string; type: string | null; expiresAt: Date | null }> {
+    let accessToken = args.token;
+    let info = await this.inspectToken({ ...args, token: accessToken });
+    if (info.type === "USER") {
+      accessToken = (await this.longLivedUserToken({ ...args, token: accessToken })).accessToken;
+      info = await this.inspectToken({ ...args, token: accessToken });
+    }
+    if (!info.valid) throw new PlatformError("Meta says the new token isn't valid", "meta", "META_TOKEN_FAILED", false);
+    return { accessToken, type: info.type, expiresAt: info.expiresAt };
+  }
+
+  /**
    * The ad accounts the client business assigned to GLIO. A business integration system user token
    * is a system user: its accounts are /{system-user-id}/assigned_ad_accounts. With a USER token
    * configuration (an agency's own team, before App Review) Meta refuses that path (as a bad request

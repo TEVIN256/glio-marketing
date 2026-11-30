@@ -100,6 +100,11 @@ export default async function ClientDashboard({
   const tiktokAccounts = adAccounts.filter((a) => a.platform === "tiktok");
   const snapAccounts = adAccounts.filter((a) => a.platform === "snapchat");
   const metaAccounts = adAccounts.filter((a) => a.platform === "meta");
+  // Token expiry (ADR-047): credentials are server-only; read after the RLS check above (clientAccess).
+  const tokenExpiry = new Map<string, string | null>(metaAccounts.length === 0 ? [] : (await serverDb().query(
+    "select ad_account_id, expires_at::text as expires_at from public.ad_account_credentials where ad_account_id = any($1::uuid[])",
+    [metaAccounts.map((a) => a.id)],
+  )).map((r) => [r.ad_account_id as string, (r.expires_at as string | null) ?? null]));
   const syncs = accountSyncs(adAccounts, (runRows ?? []) as SyncRunRow[]);
   // A figure missing only for some days (e.g. synced before GLIO fetched it): say so, and that a sync fills it in.
   const partial = (metric: MetricId) => Boolean(fig(overview.report, metric)?.reason?.includes("for some days"));
@@ -541,6 +546,7 @@ export default async function ClientDashboard({
                   <span className="account-sync">
                     <span className={`badge ${a.status === "active" ? "ok" : a.status === "error" ? "drift" : "other"}`}>{statusLabel[a.status] ?? a.status}</span>
                     <AccountSyncLine sync={syncs.get(a.id)} t={t} lang={lang} />
+                    {a.status === "active" && tokenExpiry.has(a.id) && <TokenExpiryLine expiresAt={tokenExpiry.get(a.id) ?? null} t={t} />}
                     {access.canManage && a.status === "active" && (
                       <details className="row-menu disconnect-menu">
                         <summary className="link-button">{t.tiktokDisconnect}</summary>
@@ -844,4 +850,13 @@ function AccountSyncLine({ sync, t, lang }: {
       )}
     </span>
   );
+}
+
+/** How long a connection's token lasts (ADR-047): warn 14 days ahead, "expired" after. */
+function TokenExpiryLine({ expiresAt, t }: { expiresAt: string | null; t: Record<string, string> }) {
+  if (!expiresAt) return <span className="small muted">{t.tokenNoExpiry}</span>;
+  const ms = new Date(expiresAt).getTime() - Date.now();
+  const date = <span className="num">{riyadhDateTime(expiresAt)}</span>;
+  const [before, after = ""] = (ms <= 0 ? t.tokenExpired : ms < 14 * 86_400_000 ? t.tokenReconnectBy : t.tokenValidUntil).split("{date}");
+  return <span className={ms < 14 * 86_400_000 ? "small badge drift" : "small muted"}>{before}{date}{after}</span>;
 }

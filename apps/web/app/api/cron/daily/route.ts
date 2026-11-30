@@ -4,7 +4,7 @@ import { addDays, todayIn } from "@glio/core";
 import { ClaudeCommentaryModel, ResendMailer, runScheduledReports } from "@glio/reports";
 import { VaultSecretStore, purgeExpiredData, purgeExpiredPendingConnections, suggestForClients } from "@glio/sync";
 import { cronAuthorized } from "@/lib/cron-auth";
-import { notifyApprovals } from "@/lib/notify-run";
+import { notifyApprovals, notifyExpiringTokens } from "@/lib/notify-run";
 import { env } from "@/lib/env";
 import { describeError } from "@/lib/errors";
 import { serverDb } from "@/lib/server-db";
@@ -17,7 +17,8 @@ export const maxDuration = 60;
  *  1. Refresh the last 7 days of ad data (TikTok, Snapchat, Meta) for clients with connected (non-demo) accounts.
  *     (Store sales have their own job, /api/cron/stores.)
  *  2. Run GLIO's suggestion rules for every client (proposals only; nothing is applied).
- *  3. Email owners/managers about requests waiting for approval (each announced once).
+ *  3. Email owners/managers about requests waiting for approval (each announced once), and about ad
+ *     connections whose token expires within 7 days (each token once, ADR-047).
  *  4. Email the scheduled reports that are due.
  * Each step is isolated: one failing doesn't stop the next.
  */
@@ -63,6 +64,7 @@ export async function GET(request: NextRequest) {
 
   // 3. Approval notifications
   result.notified = (await notifyApprovals()).map((r) => ({ workspace: r.workspaceId, items: r.items, sent: r.sent, failed: r.failed }));
+  result.expiring = (await notifyExpiringTokens()).map((r) => ({ workspace: r.workspaceId, accounts: r.items, sent: r.sent, failed: r.failed }));
 
   // 4. Scheduled report emails
   if (env.emailConfigured()) {

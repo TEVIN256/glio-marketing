@@ -22,6 +22,7 @@ export const ACTIONS: Record<string, { group: ActivityGroup | null; en: string; 
   "approval.failed": A("changes", "Change failed on the platform", "فشل تطبيق التغيير على المنصة"),
   "approval.undo_requested": A("changes", "Requested an undo", "طلب التراجع عن تغيير"),
   "approval.notified": A(null, "Approval email sent", "أُرسل بريد الموافقات"),
+  "connection.expiry_notified": A(null, "Reconnect reminder emailed", "أُرسل تذكير بإعادة الربط"),
   "guardrails.updated": A("changes", "Changed the safety limits", "عدّل حدود الأمان"),
   "suggestion_settings.updated": A("changes", "Changed suggestion settings", "عدّل إعدادات الاقتراحات"),
   "client.margin_updated": A("changes", "Changed the gross margin", "عدّل هامش الربح"),

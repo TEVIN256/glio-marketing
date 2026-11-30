@@ -165,7 +165,9 @@ Read-only (`ads_read`). Docs: developers.facebook.com/documentation (append `.md
 2. **developers.facebook.com → My Apps → Create app**: name GLIO, contact info@glioagency.org, a Marketing API use case (Business type), connected to GLIO's business portfolio.
 3. **App settings → Basic**: app domain `glioagency.org`; privacy `https://www.glioagency.org/privacy`; terms `https://www.glioagency.org/terms`; data deletion instructions `https://www.glioagency.org/privacy`; category Business; icon.
 4. **Facebook Login for Business → Settings**: Valid OAuth Redirect URIs `https://www.glioagency.org/integrations/meta/callback`.
-5. **Facebook Login for Business → Configurations → Create**: "GLIO reporting", **System-user access token**, expiry **Never**, assets **Ad accounts**, permission **ads_read** only. Copy the Configuration ID.
+5. **Facebook Login for Business → Configurations → Create.** Two kinds, one per stage (`META_CONFIG_ID` holds the one in use; the code handles both):
+   - **Now (before App Review): "GLIO team", User access token**, permission **ads_read** only. Someone with a role on the app connects with their own Facebook login and sees the ad accounts they can already open in Ads Manager (agency access is enough; no control of the client's business portfolio needed). The token lasts about 60 days; after that the sync fails with "reconnect" and the person connects again.
+   - **After App Review: "GLIO reporting", System-user access token**, expiry **Never**, assets **Ad accounts**, **ads_read** only. The client's business admin connects; the token doesn't expire.
 6. **Vercel (Production)**: `META_APP_ID` and `META_CONFIG_ID` (plain), `META_APP_SECRET` (**Secret**). Redeploy. Diagnostics shows the row as "set".
 7. **Business Verification** (business portfolio → Security Centre) and, once the flow works, **App Review**: Advanced access for `ads_read` (and `public_profile`, required before going live), with a screen recording of Connect Meta → choosing accounts → the client page figures. Until approved, only people with a role on the app who fully control the client's business can connect.
 

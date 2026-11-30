@@ -127,8 +127,9 @@ export class MetaConnector implements ReportingConnector {
 
   /**
    * The ad accounts the client business assigned to GLIO. A business integration system user token
-   * is a system user: its accounts are /{system-user-id}/assigned_ad_accounts. If Meta refuses that
-   * path (a USER token from another configuration), the user's own /me/adaccounts are listed.
+   * is a system user: its accounts are /{system-user-id}/assigned_ad_accounts. With a USER token
+   * configuration (an agency's own team, before App Review) Meta refuses that path (as a bad request
+   * or a permission error): the user's own /me/adaccounts are listed instead.
    */
   async listAdAccounts(accessToken: string): Promise<MetaAdAccount[]> {
     const fields = "account_id,name,currency,timezone_name,account_status";
@@ -139,7 +140,7 @@ export class MetaConnector implements ReportingConnector {
     try {
       list = await this.all(accessToken, `${this.apiBase}/${encodeURIComponent(id)}/assigned_ad_accounts?fields=${fields}&limit=100`);
     } catch (err) {
-      if (!(err instanceof PlatformError) || err.code !== "META_BAD_REQUEST") throw err;
+      if (!(err instanceof PlatformError) || (err.code !== "META_BAD_REQUEST" && err.code !== "META_FORBIDDEN")) throw err;
       list = await this.all(accessToken, `${this.apiBase}/me/adaccounts?fields=${fields}&limit=100`);
     }
     const out = new Map<string, MetaAdAccount>();

@@ -79,6 +79,14 @@ describe("Meta sign-in (Facebook Login for Business, system-user token)", () => 
     });
     expect(await new MetaConnector({ fetch }).listAdAccounts("tok")).toHaveLength(1);
     expect(new URL(calls[2]!.url).pathname).toBe("/v27.0/me/adaccounts");
+
+    // The same when Meta answers with a permission error, but an expired token is never papered over.
+    const perm = fakeMeta((u) => u.pathname.endsWith("/me") ? { body: { id: "test-user-1" } }
+      : u.pathname.endsWith("/assigned_ad_accounts") ? { status: 403, body: { error: { message: "Permissions error", code: 200 } } }
+      : { body: { data: [{ account_id: ACCOUNT, currency: "SAR", timezone_name: "Asia/Riyadh", account_status: 1 }] } });
+    expect(await new MetaConnector({ fetch: perm.fetch }).listAdAccounts("tok")).toHaveLength(1);
+    const expired = fakeMeta((u) => u.pathname.endsWith("/me") ? { body: { id: "test-user-1" } } : { status: 400, body: { error: { code: 190 } } });
+    await expect(new MetaConnector({ fetch: expired.fetch }).listAdAccounts("tok")).rejects.toMatchObject({ code: "META_UNAUTHORIZED" });
   });
 
   it("refuses a next-page link to another host", async () => {

@@ -15,3 +15,7 @@ export {
   MetaConnector, type MetaConnectorOptions, type MetaToken, type MetaAdAccount,
   appSecretProof, purchaseOf, META_API_BASE, META_GRAPH_VERSION, META_MAX_DAYS, META_PURCHASE_ACTION_TYPES,
 } from "./meta/connector.ts";
+export {
+  GoogleAdsConnector, type GoogleAdsConnectorOptions, type GoogleTokens, type GoogleAdsAccount,
+  parseGoogleAdsExternalId, GOOGLE_ADS_API_BASE, GOOGLE_ADS_API_VERSION, GOOGLE_ADS_SCOPE, GOOGLE_ADS_MAX_DAYS,
+} from "./google-ads/connector.ts";

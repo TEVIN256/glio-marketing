@@ -41,6 +41,12 @@ export const env = {
   metaConfigured: () => Boolean(process.env.META_APP_ID && process.env.META_APP_SECRET && process.env.META_CONFIG_ID),
   /** Must be listed in the Meta app's Facebook Login for Business → Settings → Valid OAuth Redirect URIs. */
   metaRedirectUri: () => process.env.META_REDIRECT_URI || "https://www.glioagency.org/integrations/meta/callback",
+  /** Google Cloud project "GLIO" OAuth client (Google Auth Platform → Clients → GLIO web). The secret is SERVER ONLY. */
+  googleAdsClientId: () => required("GOOGLE_ADS_CLIENT_ID"),
+  googleAdsClientSecret: () => required("GOOGLE_ADS_CLIENT_SECRET"),
+  googleAdsConfigured: () => Boolean(process.env.GOOGLE_ADS_CLIENT_ID && process.env.GOOGLE_ADS_CLIENT_SECRET),
+  /** Must be listed in the OAuth client's Authorized redirect URIs exactly. */
+  googleAdsRedirectUri: () => process.env.GOOGLE_ADS_REDIRECT_URI || "https://www.glioagency.org/integrations/google/callback",
   /** Zid Partner app (read-only store sales). The secret is SERVER ONLY. */
   zidClientId: () => required("ZID_CLIENT_ID"),
   zidClientSecret: () => required("ZID_CLIENT_SECRET"),

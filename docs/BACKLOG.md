@@ -18,4 +18,5 @@ When an item is built, move its outcome to `DECISIONS.md` (ADR) and `RUNBOOK.md`
 - **Snapchat (live and verified 2026-11-28, ADR-041); "today so far" live on WAKE UP (ADR-043).**
 - **Meta (built 2026-11-30, ADR-046, waiting for the first real test and App Review).** Next: "today so far" from
   `hourly_stats_aggregated_by_advertiser_time_zone`; Advanced access for `ads_read` after Business Verification.
-- **Google Ads.** The connector interface is ready; needs a developer token (Basic access) and an OAuth app.
+- **Google Ads (built 2026-12-01, ADR-048, waiting for Explorer access and a client with Google Ads spend).** Next: OAuth
+  app verification (sensitive scope, demo video) before 100 users; "today so far" (`segments.hour`).

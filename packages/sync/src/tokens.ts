@@ -21,8 +21,8 @@ export async function dropUnusedTokens(
       [ref],
     );
     if (used || ref.startsWith("demo://")) continue;
-    // `revoke` is TikTok's: a store's (vault:glio/zid/…), Snapchat's or Meta's tokens are never sent to it.
-    if (deps.revoke && !isStoreRef(ref) && !ref.startsWith("vault:glio/snapchat/") && !ref.startsWith("vault:glio/meta/")) {
+    // `revoke` is TikTok's: a store's (vault:glio/zid/…), Snapchat's, Meta's or Google's tokens are never sent to it.
+    if (deps.revoke && !isStoreRef(ref) && !/^vault:glio\/(snapchat|meta|google_ads)\//.test(ref)) {
       try {
         await deps.revoke(await deps.secrets.get(ref));
         revoked += 1;

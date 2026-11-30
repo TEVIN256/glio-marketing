@@ -1,9 +1,20 @@
-import type { SnapchatTokens } from "@glio/connectors";
 import type { SecretStore } from "./secrets.ts";
+
+/** What a platform's refresh call returns (Snapchat, Google). */
+export interface RefreshedTokens {
+  accessToken: string;
+  refreshToken: string;
+  expiresIn: number | null;
+}
 
 /** Secret references holding a Snapchat REFRESH token (newSecretRef("snapchat")). */
 export function isSnapchatRef(ref: string): boolean {
   return ref.startsWith("vault:glio/snapchat/");
+}
+
+/** Secret references holding a Google Ads REFRESH token (newSecretRef("google_ads")). */
+export function isGoogleAdsRef(ref: string): boolean {
+  return ref.startsWith("vault:glio/google_ads/");
 }
 
 /**
@@ -18,12 +29,14 @@ export class SnapchatAccessTokenStore implements SecretStore {
 
   constructor(
     private readonly inner: SecretStore,
-    private readonly refresh: (refreshToken: string) => Promise<SnapchatTokens>,
+    private readonly refresh: (refreshToken: string) => Promise<RefreshedTokens>,
     private readonly now: () => number = Date.now,
+    /** Which references hold refresh tokens (default: Snapchat's). */
+    private readonly holdsRefreshToken: (ref: string) => boolean = isSnapchatRef,
   ) {}
 
   async get(ref: string): Promise<string> {
-    if (!isSnapchatRef(ref)) return this.inner.get(ref);
+    if (!this.holdsRefreshToken(ref)) return this.inner.get(ref);
     const hit = this.cache.get(ref);
     if (hit && hit.until > this.now()) return hit.token;
     const refreshToken = await this.inner.get(ref);
@@ -42,5 +55,12 @@ export class SnapchatAccessTokenStore implements SecretStore {
   async delete(ref: string): Promise<void> {
     this.cache.delete(ref);
     await this.inner.delete?.(ref);
+  }
+}
+
+/** The same for Google Ads: one-hour access tokens minted from the stored refresh token (ADR-048). */
+export class GoogleAdsAccessTokenStore extends SnapchatAccessTokenStore {
+  constructor(inner: SecretStore, refresh: (refreshToken: string) => Promise<RefreshedTokens>, now: () => number = Date.now) {
+    super(inner, refresh, now, isGoogleAdsRef);
   }
 }

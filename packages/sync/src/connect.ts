@@ -2,7 +2,7 @@ import type { SecretStore } from "./secrets.ts";
 import type { SqlExecutor } from "./sql.ts";
 
 /** Ad platforms GLIO connects (reporting). Only TikTok also has the approval executor. */
-export type AdPlatform = "tiktok" | "snapchat" | "meta";
+export type AdPlatform = "tiktok" | "snapchat" | "meta" | "google_ads";
 
 /** An ad account the owner authorised on the platform. */
 export interface AuthorizedAccount {

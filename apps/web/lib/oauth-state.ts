@@ -10,6 +10,7 @@ export const TIKTOK_OAUTH_COOKIE = "glio_tiktok_oauth";
 export const ZID_OAUTH_COOKIE = "glio_zid_oauth";
 export const SNAPCHAT_OAUTH_COOKIE = "glio_snapchat_oauth";
 export const META_OAUTH_COOKIE = "glio_meta_oauth";
+export const GOOGLE_OAUTH_COOKIE = "glio_google_oauth";
 // Long enough to read TikTok's permission page (and switch accounts) without rushing.
 export const OAUTH_MAX_AGE_SECONDS = 1800;
 

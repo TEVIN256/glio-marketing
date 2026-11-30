@@ -36,7 +36,8 @@ export default async function SelectTikTokAccounts({ params }: { params: Promise
   const access = await clientAccess(pending.workspaceId, pending.clientId);
   if (!access.canManage || !access.client) notFound();
 
-  const platformName = pending.platform === "snapchat" ? "Snapchat" : pending.platform === "meta" ? (lang === "ar" ? "ميتا" : "Meta") : lang === "ar" ? "تيك توك" : "TikTok";
+  const platformName = pending.platform === "snapchat" ? "Snapchat" : pending.platform === "meta" ? (lang === "ar" ? "ميتا" : "Meta")
+    : pending.platform === "google_ads" ? (lang === "ar" ? "إعلانات جوجل" : "Google Ads") : lang === "ar" ? "تيك توك" : "TikTok";
   const [before, after = ""] = t.pickSub.replace("{n}", String(pending.accounts.length)).replace("{platform}", platformName).split("{client}");
   return (
     <div className="page">
@@ -65,7 +66,7 @@ export default async function SelectTikTokAccounts({ params }: { params: Promise
             </li>
           ))}
         </ul>
-        <p className="muted small">{pending.platform === "snapchat" ? t.pickNoteSnapchat : pending.platform === "meta" ? t.pickNoteMeta : t.pickNote}</p>
+        <p className="muted small">{pending.platform === "snapchat" ? t.pickNoteSnapchat : pending.platform === "meta" ? t.pickNoteMeta : pending.platform === "google_ads" ? t.pickNoteGoogle : t.pickNote}</p>
         <div className="row-actions">
           <button type="submit" formAction={connectChosenAccounts}>{t.pickConnect}</button>
           <button type="submit" formAction={cancelConnection} className="secondary" formNoValidate>{t.pickCancel}</button>

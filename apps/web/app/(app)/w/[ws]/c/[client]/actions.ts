@@ -2,13 +2,13 @@
 
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { DEMO_EXTERNAL_ID, MetaConnector, SnapchatConnector, TikTokConnector, ZidConnector, demoTikTokFetch } from "@glio/connectors";
+import { DEMO_EXTERNAL_ID, GoogleAdsConnector, MetaConnector, SnapchatConnector, TikTokConnector, ZidConnector, demoTikTokFetch } from "@glio/connectors";
 import { ClaudeCommentaryModel, ResendMailer, createReportSnapshot, deliverReport, normalizeRecipients } from "@glio/reports";
 import { InMemorySecretStore, VaultSecretStore, deleteClientData, disconnectAdAccount, disconnectStore, reconcile, runSync } from "@glio/sync";
 import { clientAccess } from "@/lib/authz";
 import { env } from "@/lib/env";
 import { describeError } from "@/lib/errors";
-import { META_OAUTH_COOKIE, OAUTH_MAX_AGE_SECONDS, SNAPCHAT_OAUTH_COOKIE, TIKTOK_OAUTH_COOKIE, ZID_OAUTH_COOKIE, newPendingConnection } from "@/lib/oauth-state";
+import { GOOGLE_OAUTH_COOKIE, META_OAUTH_COOKIE, OAUTH_MAX_AGE_SECONDS, SNAPCHAT_OAUTH_COOKIE, TIKTOK_OAUTH_COOKIE, ZID_OAUTH_COOKIE, newPendingConnection } from "@/lib/oauth-state";
 import { syncClientStore } from "@/lib/store";
 import { serverDb } from "@/lib/server-db";
 import { loadToday } from "@/lib/today";
@@ -433,4 +433,20 @@ export async function connectMeta(formData: FormData) {
     httpOnly: true, secure, sameSite: "lax", path: "/integrations/meta", maxAge: OAUTH_MAX_AGE_SECONDS,
   });
   redirect(MetaConnector.authorizationUrl({ appId: env.metaAppId(), configId: env.metaConfigId(), redirectUri: env.metaRedirectUri(), state }));
+}
+
+/** Start connecting Google Ads accounts (reporting only): state cookie, then Google's consent screen. Owners/managers. */
+export async function connectGoogleAds(formData: FormData) {
+  const ws = String(formData.get("ws"));
+  const client = String(formData.get("client"));
+  const base = `/w/${ws}/c/${client}`;
+  const access = await clientAccess(ws, client);
+  if (!access.canManage) redirect(`${base}?e=forbidden`);
+  if (!env.googleAdsConfigured()) redirect(`${base}?e=google&code=GOOGLE_ADS_NOT_CONFIGURED`);
+  const { state, cookie } = newPendingConnection(ws, client);
+  const secure = ((await headers()).get("x-forwarded-proto") ?? "https") === "https";
+  (await cookies()).set(GOOGLE_OAUTH_COOKIE, cookie, {
+    httpOnly: true, secure, sameSite: "lax", path: "/integrations/google", maxAge: OAUTH_MAX_AGE_SECONDS,
+  });
+  redirect(GoogleAdsConnector.authorizationUrl({ clientId: env.googleAdsClientId(), redirectUri: env.googleAdsRedirectUri(), state }));
 }

@@ -20,7 +20,7 @@ import { env } from "@/lib/env";
 import { ERROR_HINTS, hintFor } from "@/lib/errors";
 import { getDict } from "@/lib/i18n";
 import { serverDb } from "@/lib/server-db";
-import { connectMeta, connectSnapchat, connectZid, disconnectStoreAction, syncStore } from "./actions";
+import { connectGoogleAds, connectMeta, connectSnapchat, connectZid, disconnectStoreAction, syncStore } from "./actions";
 import { StoreCard } from "@/components/app/StoreCard";
 import { loadStoreView } from "@/lib/store";
 import { connectTikTok, deleteClient, disconnectTikTokAccount, generateReport, saveMargin, saveValueSources, loadDemoData, refreshToday, saveReportSchedule, sendReportNow, syncTikTok } from "./actions";
@@ -62,7 +62,7 @@ export default async function ClientDashboard({
     supabase.from("workspaces").select("name").eq("id", ws).maybeSingle(),
     supabase.from("report_snapshots").select("id, date_from, date_to, created_at, commentary_id").eq("client_id", client)
       .order("created_at", { ascending: false }).limit(6),
-    supabase.from("ad_accounts").select("id, name, external_id, currency, status, platform").eq("client_id", client).in("platform", ["tiktok", "snapchat", "meta"]).order("created_at"),
+    supabase.from("ad_accounts").select("id, name, external_id, currency, status, platform").eq("client_id", client).in("platform", ["tiktok", "snapchat", "meta", "google_ads"]).order("created_at"),
     supabase.from("report_schedules").select("frequency, send_weekday, language, recipients").eq("client_id", client).maybeSingle(),
     supabase.from("report_deliveries").select("id, recipient, status, period_from, period_to, created_at, error_code")
       .eq("client_id", client).order("created_at", { ascending: false }).limit(5),
@@ -100,6 +100,7 @@ export default async function ClientDashboard({
   const tiktokAccounts = adAccounts.filter((a) => a.platform === "tiktok");
   const snapAccounts = adAccounts.filter((a) => a.platform === "snapchat");
   const metaAccounts = adAccounts.filter((a) => a.platform === "meta");
+  const googleAccounts = adAccounts.filter((a) => a.platform === "google_ads");
   // Token expiry (ADR-047): credentials are server-only; read after the RLS check above (clientAccess).
   const tokenExpiry = new Map<string, string | null>(metaAccounts.length === 0 ? [] : (await serverDb().query(
     "select ad_account_id, expires_at::text as expires_at from public.ad_account_credentials where ad_account_id = any($1::uuid[])",
@@ -164,16 +165,16 @@ export default async function ClientDashboard({
       )}
       {q.e === "period" && <p className="notice error" role="alert">{t.periodError}</p>}
       {q.e === "recipients" && <p className="notice error" role="alert">{t.emailRecipientsError}</p>}
-      {(q.e === "report" || q.e === "demo" || q.e === "tiktok" || q.e === "sync" || q.e === "email" || q.e === "store" || q.e === "snapchat" || q.e === "meta") && (
+      {(q.e === "report" || q.e === "demo" || q.e === "tiktok" || q.e === "sync" || q.e === "email" || q.e === "store" || q.e === "snapchat" || q.e === "meta" || q.e === "google") && (
         <p className="notice error" role="alert">
-          {{ report: t.reportError, demo: t.demoError, tiktok: t.tiktokError, sync: t.syncError, email: t.emailError, store: t.storeError, snapchat: t.snapchatError, meta: t.metaError }[q.e]}{" "}
+          {{ report: t.reportError, demo: t.demoError, tiktok: t.tiktokError, sync: t.syncError, email: t.emailError, store: t.storeError, snapchat: t.snapchatError, meta: t.metaError, google: t.googleError }[q.e]}{" "}
           {hintFor(q.code, lang)}{" "}
           {q.code && <code className="num">({q.code})</code>}
         </p>
       )}
       {q.tt === "connected" && (
         <p className={q.s && q.s !== "ok" && q.s !== "none" ? "notice warn" : "notice"} role="status">
-          {fill(q.pl === "snapchat" ? t.snapchatConnected : q.pl === "meta" ? t.metaConnected : t.tiktokConnected, q.n)} {Number(q.c) > 0 && fill(t.tiktokConflicts, q.c)}{" "}
+          {fill(q.pl === "snapchat" ? t.snapchatConnected : q.pl === "meta" ? t.metaConnected : q.pl === "google_ads" ? t.googleConnected : t.tiktokConnected, q.n)} {Number(q.c) > 0 && fill(t.tiktokConflicts, q.c)}{" "}
           {q.s === "ok" && t.tiktokFirstSyncOk}
           {q.s && q.s !== "ok" && q.s !== "none" && (
             <>
@@ -301,6 +302,13 @@ export default async function ClientDashboard({
                   <input type="hidden" name="ws" value={ws} />
                   <input type="hidden" name="client" value={client} />
                   <button type="submit" className={env.tiktokConfigured() || env.snapchatConfigured() ? "secondary" : undefined}>{t.metaConnect}</button>
+                </form>
+              )}
+              {env.googleAdsConfigured() && (
+                <form action={connectGoogleAds}>
+                  <input type="hidden" name="ws" value={ws} />
+                  <input type="hidden" name="client" value={client} />
+                  <button type="submit" className={env.tiktokConfigured() || env.snapchatConfigured() || env.metaConfigured() ? "secondary" : undefined}>{t.googleConnect}</button>
                 </form>
               )}
               {env.demoMode() && (
@@ -573,6 +581,52 @@ export default async function ClientDashboard({
               <input type="hidden" name="client" value={client} />
               <button type="submit" className={metaAccounts.length > 0 ? "secondary" : undefined}>
                 {metaAccounts.length > 0 ? t.metaReconnect : t.metaConnect}
+              </button>
+            </form>
+          )}
+        </section>
+      )}
+
+      {(googleAccounts.length > 0 || (access.canManage && env.googleAdsConfigured())) && (
+        <section id="google_ads" className="card stack" aria-labelledby="google-h">
+          <div className="card-head"><h2 id="google-h">{t.googleTitle}</h2></div>
+          {googleAccounts.length > 0 ? (
+            <ul className="list">
+              {googleAccounts.map((a) => (
+                <li key={a.id} className="account-row">
+                  <span>
+                    <span className="campaign-name">{a.name ?? a.external_id}</span>
+                    <span className="campaign-id" dir="ltr">{a.external_id}{a.currency ? ` · ${a.currency}` : ""}</span>
+                  </span>
+                  <span className="account-sync">
+                    <span className={`badge ${a.status === "active" ? "ok" : a.status === "error" ? "drift" : "other"}`}>{statusLabel[a.status] ?? a.status}</span>
+                    <AccountSyncLine sync={syncs.get(a.id)} t={t} lang={lang} />
+                    {access.canManage && a.status === "active" && (
+                      <details className="row-menu disconnect-menu">
+                        <summary className="link-button">{t.tiktokDisconnect}</summary>
+                        <form className="row-menu-panel stack" action={disconnectTikTokAccount}>
+                          <input type="hidden" name="ws" value={ws} />
+                          <input type="hidden" name="client" value={client} />
+                          <input type="hidden" name="account" value={a.id} />
+                          <p className="small">{t.googleDisconnectExplain}</p>
+                          <button type="submit" className="secondary danger">{t.tiktokDisconnectConfirm}</button>
+                        </form>
+                      </details>
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">{t.googleNone}</p>
+          )}
+          <p className="fine-print">{t.googleReadOnly}</p>
+          {access.canManage && env.googleAdsConfigured() && (
+            <form action={connectGoogleAds}>
+              <input type="hidden" name="ws" value={ws} />
+              <input type="hidden" name="client" value={client} />
+              <button type="submit" className={googleAccounts.length > 0 ? "secondary" : undefined}>
+                {googleAccounts.length > 0 ? t.googleReconnect : t.googleConnect}
               </button>
             </form>
           )}

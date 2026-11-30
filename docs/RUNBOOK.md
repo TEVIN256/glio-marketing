@@ -173,6 +173,16 @@ Read-only (`ads_read`). Docs: developers.facebook.com/documentation (append `.md
 
 **First real test (checklist):** connect WAKE UP; the accounts listed are the ones selected in Meta's dialog; for the same 7 days compare spend, purchases and purchase value per campaign with Ads Manager (attribution setting as in Ads Manager). If purchases differ, check which action type Ads Manager's "Purchases" column uses (the raw payload in `raw_platform_payloads` has every action type) and adjust `META_PURCHASE_ACTION_TYPES`.
 
+## Google Ads API (ADR-048)
+
+Read-only. Docs: developers.google.com/google-ads/api (no developer token since 2026-09-09).
+
+- Google Cloud project **GLIO** (`glio-516320`, owner info@glioagency.org, no organization). Google Ads API enabled 2026-11-30; **Explorer access applied for 2026-11-30** (automated review). Check: console → Google Ads API → Overview.
+- Google Auth Platform: app GLIO, **External**, branding (home page, privacy, terms, domain glioagency.org, no logo), scope `https://www.googleapis.com/auth/adwords` (sensitive), **published to production** (Testing would give 7-day refresh tokens). Not verified yet: "unverified app" screen; 100-user lifetime cap. Verification (Verification Center) needs a demo video of Connect Google Ads → account choice → figures.
+- OAuth client **GLIO web** (Web application), redirect URI `https://www.glioagency.org/integrations/google/callback`. Vercel: `GOOGLE_ADS_CLIENT_ID` (plain), `GOOGLE_ADS_CLIENT_SECRET` (Secret).
+- **Note (2026-11-30):** the client secret was shown in a screenshot when the client was created; the owner chose to keep it. To replace it: Clients → GLIO web → Add secret → update Vercel → disable and delete the old secret.
+- First real test: connect a client with Google Ads spend; the picker lists its accounts (through the manager if the agency uses one); compare 7 days of cost, clicks, conversions and conversion value per campaign with the Google Ads UI (same date range, account time zone).
+
 ## Zid store connection (store sales, ADR-039)
 
 Read-only. One Zid store per client. Setup (owner, once):
@@ -496,6 +506,14 @@ select
   exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'ad_account_credentials' and column_name = 'expiry_notified_at') as credentials_ok, -- expect true
   exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'pending_ad_connections' and column_name = 'token_expires_at')    as picker_ok,      -- expect true
   (select count(*) from pg_policies where schemaname = 'public')                                                                                                   as policies;       -- expect 57
+```
+
+### Diagnostic for 20261201000001_google_ads
+
+```sql
+select
+  (select pg_get_constraintdef(oid) like '%google_ads%' from pg_constraint where conname = 'pending_ad_connections_platform_check') as picker_ok, -- expect true
+  (select count(*) from pg_policies where schemaname = 'public')                                                                    as policies;  -- expect 57
 ```
 
 ## Migration log

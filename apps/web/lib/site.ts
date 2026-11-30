@@ -25,7 +25,7 @@ export const COMPANY = {
   crNumber: "7042386917" as string | null,
 } as const;
 
-export const POLICY_UPDATED = "2026-11-30";
+export const POLICY_UPDATED = "2026-12-01";
 
 type Section = { heading: string; paragraphs: string[]; bullets?: string[] };
 
@@ -142,6 +142,14 @@ export const site = {
           "عند ربط حساب إعلاني (مثل تيك توك للأعمال)، تمنحنا المنصة رمز وصول بموافقتك. نستخدم هذا الرمز فقط لقراءة بيانات الحسابات الإعلانية التي اخترتها، ولتنفيذ التغييرات التي توافق عليها صراحة داخل غليو.",
           "نحفظ الاستجابات الأصلية من المنصة كما هي لإثبات مصدر كل رقم في التقارير. لا نبيع هذه البيانات ولا نشاركها مع معلنين آخرين، ولا نستخدمها لتدريب نماذج الذكاء الاصطناعي.",
           "يمكنك إلغاء الربط في أي وقت من داخل غليو أو من إعدادات المنصة الإعلانية، وعندها نتوقف عن جلب البيانات.",
+        ],
+      },
+      {
+        heading: "بيانات إعلانات جوجل",
+        paragraphs: [
+          "عند ربط حساب إعلانات جوجل بموافقة صاحبه، تمنح جوجل غليو صلاحية Google Ads. نستخدمها فقط لقراءة أرقام الحملات (التكلفة ومرات الظهور والنقرات والإحالات الناجحة وقيمتها) للحسابات التي يختارها صاحب الحساب، ولا ننشئ أو نعدّل أو نحذف أي حملة أو إعلان أو ميزانية.",
+          "استخدام غليو للمعلومات المستلمة من واجهات Google API ونقلها إلى أي تطبيق آخر يلتزم بسياسة بيانات المستخدم لخدمات Google API، بما في ذلك متطلبات الاستخدام المحدود. لا نبيع هذه البيانات، ولا نستخدمها للإعلانات، ولا لتدريب نماذج الذكاء الاصطناعي؛ وملخصات التقارير لا تستخدم إلا الأرقام الإجمالية للفترة كما هو موضح في قسم «الذكاء الاصطناعي».",
+          "يمكنك فصل الحساب في أي وقت من داخل غليو فتُحذف مفاتيح الوصول، ولإلغاء الإذن نهائيًا: myaccount.google.com ← الأمان ← الاتصالات بتطبيقات وخدمات الجهات الخارجية ← GLIO ← إزالة. ولطلب حذف البيانات المزامنة راسلنا على {email}.",
         ],
       },
       {
@@ -365,6 +373,14 @@ export const site = {
           "When you connect an ad account (for example TikTok for Business), the platform grants us an access token with your consent. We use it only to read data from the ad accounts you selected, and to make changes you explicitly approve inside Glio.",
           "We store the platform's original responses unchanged to prove where every reported figure comes from. We do not sell this data, share it with other advertisers, or use it to train AI models.",
           "You can disconnect at any time from inside Glio or from the ad platform's settings, after which we stop fetching data.",
+        ],
+      },
+      {
+        heading: "Google Ads data",
+        paragraphs: [
+          "When an account owner connects Google Ads with their consent, Google grants Glio the Google Ads permission. We use it only to read campaign figures (cost, impressions, clicks, conversions and conversion value) for the accounts the owner selects, and never create, change or delete any campaign, ad or budget.",
+          "Glio's use and transfer to any other app of information received from Google APIs will adhere to the Google API Services User Data Policy, including the Limited Use requirements. We don't sell this data, use it for advertising, or use it to train AI models; report summaries use only the aggregated period figures described under “Artificial intelligence”.",
+          "You can disconnect the account inside Glio at any time, which deletes its access keys; to withdraw the permission completely: myaccount.google.com → Security → Third-party apps & services → GLIO → Remove. To have synced data deleted, email us at {email}.",
         ],
       },
       {

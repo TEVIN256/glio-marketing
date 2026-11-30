@@ -157,6 +157,20 @@ Reporting only (GLIO never changes anything on Snapchat). Setup (owner, once):
 
 Revoking: accounts.snapchat.com → Manage Apps → delete GLIO (Snap has no revoke API). Disconnecting in GLIO deletes the stored token.
 
+## Meta Marketing API app (ADR-046)
+
+Read-only (`ads_read`). Docs: developers.facebook.com/documentation (append `.md` for plain text).
+
+1. **Business portfolio for GLIO** (business.facebook.com), separate from any client's.
+2. **developers.facebook.com → My Apps → Create app**: name GLIO, contact info@glioagency.org, a Marketing API use case (Business type), connected to GLIO's business portfolio.
+3. **App settings → Basic**: app domain `glioagency.org`; privacy `https://www.glioagency.org/privacy`; terms `https://www.glioagency.org/terms`; data deletion instructions `https://www.glioagency.org/privacy`; category Business; icon.
+4. **Facebook Login for Business → Settings**: Valid OAuth Redirect URIs `https://www.glioagency.org/integrations/meta/callback`.
+5. **Facebook Login for Business → Configurations → Create**: "GLIO reporting", **System-user access token**, expiry **Never**, assets **Ad accounts**, permission **ads_read** only. Copy the Configuration ID.
+6. **Vercel (Production)**: `META_APP_ID` and `META_CONFIG_ID` (plain), `META_APP_SECRET` (**Secret**). Redeploy. Diagnostics shows the row as "set".
+7. **Business Verification** (business portfolio → Security Centre) and, once the flow works, **App Review**: Advanced access for `ads_read` (and `public_profile`, required before going live), with a screen recording of Connect Meta → choosing accounts → the client page figures. Until approved, only people with a role on the app who fully control the client's business can connect.
+
+**First real test (checklist):** connect WAKE UP; the accounts listed are the ones selected in Meta's dialog; for the same 7 days compare spend, purchases and purchase value per campaign with Ads Manager (attribution setting as in Ads Manager). If purchases differ, check which action type Ads Manager's "Purchases" column uses (the raw payload in `raw_platform_payloads` has every action type) and adjust `META_PURCHASE_ACTION_TYPES`.
+
 ## Zid store connection (store sales, ADR-039)
 
 Read-only. One Zid store per client. Setup (owner, once):
@@ -463,6 +477,14 @@ select
   (select pg_get_constraintdef(oid) like '%adgroup.budget%' from pg_constraint where conname = 'approval_requests_kind_check')        as kind_ok,   -- expect true
   (select pg_get_constraintdef(oid) like '%adgroup%' from pg_constraint where conname = 'approval_requests_target_type_check')       as target_ok, -- expect true
   (select count(*) from pg_policies where schemaname = 'public')                                                                    as policies;  -- expect 57
+```
+
+### Diagnostic for 20261130000001_meta
+
+```sql
+select
+  (select pg_get_constraintdef(oid) like '%meta%' from pg_constraint where conname = 'pending_ad_connections_platform_check') as picker_ok, -- expect true
+  (select count(*) from pg_policies where schemaname = 'public')                                                              as policies;   -- expect 57
 ```
 
 ## Migration log

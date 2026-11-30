@@ -16,4 +16,6 @@ When an item is built, move its outcome to `DECISIONS.md` (ADR) and `RUNBOOK.md`
 - **TikTok Reporting API v2.0.** v1.3 has no announced end date. When it gets one, move the report calls behind the
   same connector interface (ADR-028).
 - **Snapchat (live and verified 2026-11-28, ADR-041); "today so far" live on WAKE UP (ADR-043).**
-- **More channels:** Meta, Google Ads. The connector interface is ready; each needs its own platform app review.
+- **Meta (built 2026-11-30, ADR-046, waiting for the first real test and App Review).** Next: "today so far" from
+  `hourly_stats_aggregated_by_advertiser_time_zone`; Advanced access for `ads_read` after Business Verification.
+- **Google Ads.** The connector interface is ready; needs a developer token (Basic access) and an OAuth app.

@@ -2,13 +2,13 @@
 
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { DEMO_EXTERNAL_ID, SnapchatConnector, TikTokConnector, ZidConnector, demoTikTokFetch } from "@glio/connectors";
+import { DEMO_EXTERNAL_ID, MetaConnector, SnapchatConnector, TikTokConnector, ZidConnector, demoTikTokFetch } from "@glio/connectors";
 import { ClaudeCommentaryModel, ResendMailer, createReportSnapshot, deliverReport, normalizeRecipients } from "@glio/reports";
 import { InMemorySecretStore, VaultSecretStore, deleteClientData, disconnectAdAccount, disconnectStore, reconcile, runSync } from "@glio/sync";
 import { clientAccess } from "@/lib/authz";
 import { env } from "@/lib/env";
 import { describeError } from "@/lib/errors";
-import { OAUTH_MAX_AGE_SECONDS, SNAPCHAT_OAUTH_COOKIE, TIKTOK_OAUTH_COOKIE, ZID_OAUTH_COOKIE, newPendingConnection } from "@/lib/oauth-state";
+import { META_OAUTH_COOKIE, OAUTH_MAX_AGE_SECONDS, SNAPCHAT_OAUTH_COOKIE, TIKTOK_OAUTH_COOKIE, ZID_OAUTH_COOKIE, newPendingConnection } from "@/lib/oauth-state";
 import { syncClientStore } from "@/lib/store";
 import { serverDb } from "@/lib/server-db";
 import { loadToday } from "@/lib/today";
@@ -414,4 +414,23 @@ export async function connectSnapchat(formData: FormData) {
     httpOnly: true, secure, sameSite: "lax", path: "/integrations/snapchat", maxAge: OAUTH_MAX_AGE_SECONDS,
   });
   redirect(SnapchatConnector.authorizationUrl({ clientId: env.snapchatClientId(), redirectUri: env.snapchatRedirectUri(), state }));
+}
+
+/**
+ * Start connecting Meta ad accounts (reporting only): state cookie, then Meta's Facebook Login for
+ * Business dialog (the configuration fixes the system-user token and ads_read). Owners/managers.
+ */
+export async function connectMeta(formData: FormData) {
+  const ws = String(formData.get("ws"));
+  const client = String(formData.get("client"));
+  const base = `/w/${ws}/c/${client}`;
+  const access = await clientAccess(ws, client);
+  if (!access.canManage) redirect(`${base}?e=forbidden`);
+  if (!env.metaConfigured()) redirect(`${base}?e=meta&code=META_NOT_CONFIGURED`);
+  const { state, cookie } = newPendingConnection(ws, client);
+  const secure = ((await headers()).get("x-forwarded-proto") ?? "https") === "https";
+  (await cookies()).set(META_OAUTH_COOKIE, cookie, {
+    httpOnly: true, secure, sameSite: "lax", path: "/integrations/meta", maxAge: OAUTH_MAX_AGE_SECONDS,
+  });
+  redirect(MetaConnector.authorizationUrl({ appId: env.metaAppId(), configId: env.metaConfigId(), redirectUri: env.metaRedirectUri(), state }));
 }

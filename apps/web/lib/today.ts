@@ -88,7 +88,8 @@ async function refreshAll(db: SqlExecutor, accounts: Array<{ id: string; platfor
  * time zone are left out of "today", since their hours and day boundaries are different moments.
  */
 export async function loadToday(db: SqlExecutor, clientId: string, opts: { refresh: boolean; force?: boolean }): Promise<TodayView | null> {
-  const platforms = configuredAdPlatforms();
+  // Meta has no hourly report in GLIO yet: its figures arrive with the daily sync only.
+  const platforms = configuredAdPlatforms().filter((p) => p !== "meta");
   const all = await db.query(
     `select id, platform, timezone from public.ad_accounts
      where client_id = $1 and platform = any($3::text[]) and status = 'active' and external_id <> $2

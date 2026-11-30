@@ -52,6 +52,9 @@ export function configChecks(e: NodeJS.ProcessEnv = process.env): Check[] {
   const snap = set("SNAPCHAT_CLIENT_ID") && set("SNAPCHAT_CLIENT_SECRET");
   rows.push({ group: "Configuration", name: "SNAPCHAT_CLIENT_ID / SNAPCHAT_CLIENT_SECRET", status: snap ? "ok" : "info",
     detail: snap ? "set" : "not set: Connect Snapchat is hidden (optional)" });
+  const meta = set("META_APP_ID") && set("META_APP_SECRET") && set("META_CONFIG_ID");
+  rows.push({ group: "Configuration", name: "META_APP_ID / META_APP_SECRET / META_CONFIG_ID", status: meta ? "ok" : "info",
+    detail: meta ? "set" : "not set: Connect Meta is hidden (optional; all three are needed)" });
   const zid = set("ZID_CLIENT_ID") && set("ZID_CLIENT_SECRET");
   rows.push({ group: "Configuration", name: "ZID_CLIENT_ID / ZID_CLIENT_SECRET", status: zid ? "ok" : "info",
     detail: zid ? "set" : "not set: Connect Zid store is hidden (optional)" });
@@ -148,7 +151,7 @@ export async function databaseChecks(db: SqlExecutor): Promise<Check[]> {
   const [sched] = await db.query(
     `select max(started_at) as at, count(*) filter (where started_at > now() - interval '26 hours')::int as recent
      from public.sync_runs where kind = 'scheduled'`);
-  const [active] = await db.query("select count(*)::int as n from public.ad_accounts where status = 'active' and platform in ('tiktok', 'snapchat')");
+  const [active] = await db.query("select count(*)::int as n from public.ad_accounts where status = 'active' and platform in ('tiktok', 'snapchat', 'meta')");
   rows.push({
     group: "Recent failures (7 days)", name: "Daily job ran in the last 26 hours (ad syncs)",
     status: !active!.n ? "info" : sched!.recent > 0 ? "ok" : "warn",

@@ -31,6 +31,16 @@ export const env = {
   snapchatConfigured: () => Boolean(process.env.SNAPCHAT_CLIENT_ID && process.env.SNAPCHAT_CLIENT_SECRET),
   /** Must match the OAuth app's redirect URI in Snap Business Manager exactly. */
   snapchatRedirectUri: () => process.env.SNAPCHAT_REDIRECT_URI || "https://www.glioagency.org/integrations/snapchat/callback",
+  /**
+   * Meta app (developers.facebook.com, Facebook Login for Business). META_CONFIG_ID is the login
+   * configuration (system-user token, ads_read). The secret is SERVER ONLY.
+   */
+  metaAppId: () => required("META_APP_ID"),
+  metaAppSecret: () => required("META_APP_SECRET"),
+  metaConfigId: () => required("META_CONFIG_ID"),
+  metaConfigured: () => Boolean(process.env.META_APP_ID && process.env.META_APP_SECRET && process.env.META_CONFIG_ID),
+  /** Must be listed in the Meta app's Facebook Login for Business → Settings → Valid OAuth Redirect URIs. */
+  metaRedirectUri: () => process.env.META_REDIRECT_URI || "https://www.glioagency.org/integrations/meta/callback",
   /** Zid Partner app (read-only store sales). The secret is SERVER ONLY. */
   zidClientId: () => required("ZID_CLIENT_ID"),
   zidClientSecret: () => required("ZID_CLIENT_SECRET"),

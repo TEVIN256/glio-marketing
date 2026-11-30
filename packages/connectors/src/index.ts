@@ -11,3 +11,7 @@ export {
   SnapchatConnector, type SnapchatConnectorOptions, type SnapchatTokens, type SnapchatAdAccount,
   microToDecimal, dayStart, localDate, SNAPCHAT_SCOPE, SNAPCHAT_MAX_DAYS,
 } from "./snapchat/connector.ts";
+export {
+  MetaConnector, type MetaConnectorOptions, type MetaToken, type MetaAdAccount,
+  appSecretProof, purchaseOf, META_API_BASE, META_GRAPH_VERSION, META_MAX_DAYS, META_PURCHASE_ACTION_TYPES,
+} from "./meta/connector.ts";

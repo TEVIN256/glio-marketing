@@ -34,7 +34,7 @@ export async function connectChosenAccounts(formData: FormData) {
   } catch (err) {
     const d = describeError(err);
     console.error(JSON.stringify({ event: "tiktok_connect_failed", client: ctx.pending.clientId, code: d.code, error: d.message }));
-    target = `${ctx.base}?e=${ctx.pending.platform === "snapchat" ? "snapchat" : "tiktok"}&code=${encodeURIComponent(d.code)}`;
+    target = `${ctx.base}?e=${ctx.pending.platform === "tiktok" ? "tiktok" : ctx.pending.platform}&code=${encodeURIComponent(d.code)}`;
   }
   redirect(target);
 }

@@ -14,7 +14,7 @@ export const maxDuration = 60;
 
 /**
  * Daily job (vercel.json, 05:00 UTC = 08:00 Riyadh). Only Vercel Cron (with CRON_SECRET) may call it.
- *  1. Refresh the last 7 days of ad data (TikTok, Snapchat) for clients with connected (non-demo) accounts.
+ *  1. Refresh the last 7 days of ad data (TikTok, Snapchat, Meta) for clients with connected (non-demo) accounts.
  *     (Store sales have their own job, /api/cron/stores.)
  *  2. Run GLIO's suggestion rules for every client (proposals only; nothing is applied).
  *  3. Email owners/managers about requests waiting for approval (each announced once).

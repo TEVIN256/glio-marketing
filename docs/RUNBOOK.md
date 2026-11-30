@@ -177,7 +177,7 @@ Read-only (`ads_read`). Docs: developers.facebook.com/documentation (append `.md
 
 Read-only. Docs: developers.google.com/google-ads/api (no developer token since 2026-09-09).
 
-- Google Cloud project **GLIO** (`glio-516320`, owner info@glioagency.org, no organization). Google Ads API enabled 2026-11-30; **Explorer access applied for 2026-11-30** (automated review). Check: console → Google Ads API → Overview.
+- Google Cloud project **GLIO** (`glio-516320`, owner info@glioagency.org, no organization). Google Ads API enabled 2026-11-30; **Explorer access granted 2026-11-30** (automated review, 2,880 operations/day on production accounts). Check: console → Google Ads API → Overview.
 - Google Auth Platform: app GLIO, **External**, branding (home page, privacy, terms, domain glioagency.org, no logo), scope `https://www.googleapis.com/auth/adwords` (sensitive), **published to production** (Testing would give 7-day refresh tokens). Not verified yet: "unverified app" screen; 100-user lifetime cap. Verification (Verification Center) needs a demo video of Connect Google Ads → account choice → figures.
 - OAuth client **GLIO web** (Web application), redirect URI `https://www.glioagency.org/integrations/google/callback`. Vercel: `GOOGLE_ADS_CLIENT_ID` (plain), `GOOGLE_ADS_CLIENT_SECRET` (Secret).
 - **Note (2026-11-30):** the client secret was shown in a screenshot when the client was created; the owner chose to keep it. To replace it: Clients → GLIO web → Add secret → update Vercel → disable and delete the old secret.
@@ -546,6 +546,7 @@ Supabase org GLIO MARKETING, free plan.
 | "glio marketing", Frankfurt, current | 20261129000001_adgroup_budgets | 2026-11-29 | SQL editor (statements as in the file, comments omitted) | true / true / 57 ✔ |
 | "glio marketing", Frankfurt, current | 20261130000001_meta | 2026-11-30 | SQL editor (statements as in the file, comments omitted) | true / 57 ✔ |
 | "glio marketing", Frankfurt, current | 20261130000002_token_expiry | 2026-11-30 | SQL editor (statements as in the file, comments omitted) | true / true / 57 ✔ |
+| "glio marketing", Frankfurt, current | 20261201000001_google_ads | 2026-12-01 | SQL editor (statements as in the file, comments omitted) | true / 57 ✔ |
 | "glio marketing", Tokyo (`ap-northeast-1`), **retired**, to be deleted | 20261116000001_tenancy | 2026-11-16 | SQL editor | 7 / true / 20 / 3 ✔ |
 
 Frankfurt project created with "Automatically expose new tables" off and "Enable automatic RLS" on (ADR-007).

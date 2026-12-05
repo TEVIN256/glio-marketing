@@ -516,6 +516,15 @@ select
   (select count(*) from pg_policies where schemaname = 'public')                                                                    as policies;  -- expect 57
 ```
 
+### Diagnostic for 20261205000001_onboarding
+
+```sql
+select
+  exists (select 1 from information_schema.tables where table_schema = 'public' and table_name = 'client_onboarding') as onboarding_ok, -- expect true
+  exists (select 1 from information_schema.tables where table_schema = 'public' and table_name = 'onboarding_items')  as items_ok,      -- expect true
+  (select count(*) from pg_policies where schemaname = 'public')                                                       as policies;      -- expect 65
+```
+
 ## Migration log
 
 Supabase org GLIO MARKETING, free plan.

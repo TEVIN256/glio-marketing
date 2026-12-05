@@ -5,6 +5,7 @@ import { ClaudeCommentaryModel, ResendMailer, runScheduledReports } from "@glio/
 import { VaultSecretStore, purgeExpiredData, purgeExpiredPendingConnections, suggestForClients } from "@glio/sync";
 import { cronAuthorized } from "@/lib/cron-auth";
 import { notifyApprovals, notifyExpiringTokens } from "@/lib/notify-run";
+import { runOnboardingChecks } from "@/lib/onboarding";
 import { env } from "@/lib/env";
 import { describeError } from "@/lib/errors";
 import { serverDb } from "@/lib/server-db";
@@ -20,6 +21,7 @@ export const maxDuration = 60;
  *  3. Email owners/managers about requests waiting for approval (each announced once), and about ad
  *     connections whose token expires within 7 days (each token once, ADR-047).
  *  4. Email the scheduled reports that are due.
+ *  5. Onboarding checks for clients still onboarding (rows only move up, ADR-049).
  * Each step is isolated: one failing doesn't stop the next.
  */
 export async function GET(request: NextRequest) {
@@ -97,6 +99,17 @@ export async function GET(request: NextRequest) {
     result.purged = { error: describeError(err).code };
   }
 
+  // 5. Onboarding checks (open checklists only; each client isolated)
+  try {
+    const open = await db.query("select client_id from public.client_onboarding where completed_at is null");
+    let changed = 0;
+    for (const o of open) changed += (await runOnboardingChecks(db, o.client_id as string).catch(() => ({ changed: 0 }))).changed;
+    result.onboarding = { clients: open.length, changed };
+  } catch (err) {
+    result.onboarding = { error: describeError(err).code };
+  }
+
   console.info(JSON.stringify({ event: "daily_job", ...result }));
+
   return NextResponse.json(result);
 }

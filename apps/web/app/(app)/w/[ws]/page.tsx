@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { DEMO_EXTERNAL_ID } from "@glio/connectors";
 import { PageHeader } from "@/components/app/PageHeader";
 import { getDict } from "@/lib/i18n";
+import { summarize as summarizeOnboarding } from "@/lib/onboarding";
 import { requireUser } from "@/lib/supabase/server";
 
 async function addClient(formData: FormData) {
@@ -26,11 +27,15 @@ export default async function WorkspacePage({
 
   const { data: workspace } = await supabase.from("workspaces").select("id, name, kind").eq("id", ws).maybeSingle();
   if (!workspace) notFound();
-  const [{ data: clients }, { data: accounts }, { data: snapshots }] = await Promise.all([
+  const [{ data: clients }, { data: accounts }, { data: snapshots }, { data: onboardings }, { data: onbItems }] = await Promise.all([
     supabase.from("clients").select("id, name").eq("workspace_id", ws).order("created_at"),
     supabase.from("ad_accounts").select("client_id, external_id, status").eq("workspace_id", ws).eq("platform", "tiktok"),
     supabase.from("report_snapshots").select("client_id, date_from, date_to, created_at").eq("workspace_id", ws).order("created_at", { ascending: false }).limit(200),
+    // Onboarding progress (ADR-049); RLS returns nothing to client viewers.
+    supabase.from("client_onboarding").select("client_id, completed_at").eq("workspace_id", ws).is("completed_at", null),
+    supabase.from("onboarding_items").select("client_id, status, waiting_on, blocks_launch").eq("workspace_id", ws),
   ]);
+  const openOnboarding = new Set((onboardings ?? []).map((o) => o.client_id as string));
 
   // A business has exactly one client (itself): go straight to its dashboard.
   if (workspace.kind === "business" && clients?.length === 1) redirect(`/w/${ws}/c/${clients[0]!.id}`);
@@ -58,6 +63,15 @@ export default async function WorkspacePage({
               <span className="tile-meta">
                 {t.lastReport}: {last ? <span className="num">{last.date_from} → {last.date_to}</span> : t.noReportYet}
               </span>
+              {openOnboarding.has(c.id) && (() => {
+                const s = summarizeOnboarding((onbItems ?? []).filter((i) => i.client_id === c.id) as Parameters<typeof summarizeOnboarding>[0]);
+                return (
+                  <span className="tile-meta">
+                    <span className={`badge ${s.blockingLaunch ? "drift" : "ok"}`}>{t.onbCardTitle}: {t.onbProgress.replace("{v}", String(s.verified)).replace("{t}", String(s.total))}</span>
+                    {s.blockingLaunch > 0 && <> · {t.onbBlocking.replace("{n}", String(s.blockingLaunch))}</>}
+                  </span>
+                );
+              })()}
               <span className="tile-cta">{t.openDashboard} <span aria-hidden="true" className="flip">→</span></span>
             </a>
           );

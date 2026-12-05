@@ -6,6 +6,7 @@ import { CampaignTable } from "@/components/app/CampaignTable";
 import { TodayPanel } from "@/components/app/TodayPanel";
 import { breakEvenRoas, marginToBasisPoints, profitAfterAds, standing } from "@/lib/break-even";
 import { HOUR_METRICS, type HourMetric, loadToday } from "@/lib/today";
+import { summarize as summarizeOnboarding } from "@/lib/onboarding";
 import { DateRange } from "@/components/app/DateRange";
 import { Kpi } from "@/components/app/Kpi";
 import { PageHeader } from "@/components/app/PageHeader";
@@ -95,6 +96,14 @@ export default async function ClientDashboard({
   await supabase.from("audit_log").insert({
     workspace_id: ws, actor_kind: "user", actor_user_id: user.id, action: "client.viewed", entity_type: "client", entity_id: client,
   });
+  // Onboarding checklist summary (ADR-049): GLIO staff only (RLS returns nothing to client viewers).
+  const [{ data: onboarding }, { data: onbItems }] = access.canGenerate
+    ? await Promise.all([
+      supabase.from("client_onboarding").select("template, completed_at").eq("client_id", client).maybeSingle(),
+      supabase.from("onboarding_items").select("status, waiting_on, blocks_launch").eq("client_id", client),
+    ])
+    : [{ data: null }, { data: null }];
+  const onbSum = summarizeOnboarding((onbItems ?? []) as Parameters<typeof summarizeOnboarding>[0]);
 
   const adAccounts = (tiktokRows ?? []).filter((a) => a.external_id !== DEMO_EXTERNAL_ID);
   const tiktokAccounts = adAccounts.filter((a) => a.platform === "tiktok");
@@ -263,6 +272,29 @@ export default async function ClientDashboard({
       />
       {notices}
 
+      {access.canGenerate && ((onboarding && !onboarding.completed_at) || (!onboarding && access.canManage && adAccounts.length === 0)) && (
+        <section id="onboarding" className="card stack" aria-labelledby="onboarding-h">
+          <div className="card-head">
+            <h2 id="onboarding-h">{t.onbCardTitle}</h2>
+            {onboarding && (
+              <span className={`badge ${onbSum.open === 0 ? "ok" : "drift"}`}>
+                {t.onbProgress.replace("{v}", String(onbSum.verified)).replace("{t}", String(onbSum.total))}
+              </span>
+            )}
+          </div>
+          {onboarding ? (
+            <p>
+              {onbSum.blockingLaunch > 0 && <><strong>{t.onbBlocking.replace("{n}", String(onbSum.blockingLaunch))}</strong> · </>}
+              {t.onbWaitingSummary.replace(/\{(\w+)\}/g, (_, k: string) => String(onbSum.waiting[k as keyof typeof onbSum.waiting] ?? 0))}
+            </p>
+          ) : (
+            <p className="muted">{t.onbNone}</p>
+          )}
+          <div className="row-actions">
+            <a className={onboarding ? "button secondary" : "button"} href={`${base}/onboarding`}>{onboarding ? t.onbOpen : t.onbStart}</a>
+          </div>
+        </section>
+      )}
       {todayView && (
         <TodayPanel view={todayView} metric={hourMetric} lang={lang} t={t}
           hrefFor={(m) => `${base}?${new URLSearchParams({ ...keepAll, ...(m === "spend" ? {} : { hm: m }) })}#today`}
@@ -863,6 +895,10 @@ export default async function ClientDashboard({
           </div>
         )}
       </section>
+
+      {access.canGenerate && onboarding?.completed_at && (
+        <p className="fine-print no-print"><a href={`${base}/onboarding`}>{t.onbOpen}</a></p>
+      )}
 
       {access.role === "owner" && (
         <section id="delete" className="card stack danger-card no-print" aria-labelledby="delete-h">

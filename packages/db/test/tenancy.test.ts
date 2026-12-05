@@ -48,6 +48,8 @@ beforeAll(async () => {
       await q("insert into client_guardrails (workspace_id, client_id, max_daily_budget_minor) values ($1, $2, 50000)", [wsA, cid]);
       await q("insert into client_economics (workspace_id, client_id, gross_margin_pct) values ($1, $2, 40)", [wsA, cid]);
       await q("insert into suggestion_settings (workspace_id, client_id) values ($1, $2)", [wsA, cid]);
+      await q("insert into client_onboarding (workspace_id, client_id, template) values ($1, $2, 'zid')", [wsA, cid]);
+      await q("insert into onboarding_items (workspace_id, client_id, item_key) values ($1, $2, 'ga4')", [wsA, cid]);
     }
     await q("insert into notification_settings (workspace_id, user_id, approvals_email) values ($1, $2, true)", [wsA, alice]);
     await q("insert into invitations (workspace_id, email, role, token_hash, invited_by) values ($1, 'seed-a@example.test', 'analyst', repeat('1', 64), $2)", [wsA, alice]);
@@ -61,6 +63,8 @@ beforeAll(async () => {
     await q("insert into report_schedules (workspace_id, client_id, frequency, recipients) values ($1, $2, 'weekly', '{reports-b@example.test}')", [wsB, clientB1]);
     await q("insert into client_guardrails (workspace_id, client_id) values ($1, $2)", [wsB, clientB1]);
     await q("insert into suggestion_settings (workspace_id, client_id, enabled) values ($1, $2, false)", [wsB, clientB1]);
+    await q("insert into client_onboarding (workspace_id, client_id, template) values ($1, $2, 'custom')", [wsB, clientB1]);
+    await q("insert into onboarding_items (workspace_id, client_id, item_key, status) values ($1, $2, 'gtm', 'blocked')", [wsB, clientB1]);
     await q("insert into notification_settings (workspace_id, user_id, approvals_email) values ($1, $2, false)", [wsB, bob]);
     await q("insert into invitations (workspace_id, email, role, token_hash, invited_by) values ($1, 'seed-b@example.test', 'manager', repeat('2', 64), $2)", [wsB, bob]);
   });
@@ -233,6 +237,9 @@ describe("client_viewer", () => {
       expect((await q("select distinct client_id from report_shares")).map((r) => r.client_id)).toEqual([clientA1]);
       expect((await q("select client_id from report_unsubscribes")).map((r) => r.client_id)).toEqual([clientA1]);
       expect((await q("select distinct client_id from metric_intraday")).map((r) => r.client_id)).toEqual([clientA1]);
+      // The onboarding checklist is GLIO-internal: a client viewer sees none of it, not even their own client's (ADR-049).
+      expect(await q("select client_id from client_onboarding")).toEqual([]);
+      expect(await q("select client_id from onboarding_items")).toEqual([]);
     });
   });
 

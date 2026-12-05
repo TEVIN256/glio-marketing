@@ -16,12 +16,12 @@ export type CheckStatus = "ok" | "bad" | "warn" | "info";
 export interface Check { group: string; name: string; status: CheckStatus; detail: string }
 
 /** The latest migration's objects and the expected policy count (keep in step with docs/RUNBOOK.md). */
-export const EXPECTED_POLICIES = 57;
+export const EXPECTED_POLICIES = 65;
 const EXPECTED_TABLES = [
   "workspaces", "clients", "ad_accounts", "ad_account_credentials", "sync_runs", "raw_platform_payloads", "metric_daily",
   "reconciliation_checks", "report_snapshots", "ai_commentary", "report_schedules", "report_deliveries", "approval_requests",
   "client_guardrails", "notification_settings", "invitations", "suggestion_settings", "report_shares", "report_unsubscribes", "pending_ad_connections", "metric_intraday", "client_economics",
-  "store_connections", "store_credentials", "store_payloads", "store_sales_daily",
+  "store_connections", "store_credentials", "store_payloads", "store_sales_daily", "client_onboarding", "onboarding_items",
 ];
 const EXPECTED_FUNCTIONS = ["decide_approval", "accept_invitation", "invitation_preview", "purge_expired_data"];
 /** Columns added to existing tables by later migrations (the code writes them; a missing one breaks syncs or emails). */
@@ -31,6 +31,8 @@ const EXPECTED_COLUMNS: Array<[string, string]> = [
   ["metric_daily", "app_purchase_value_minor"], // 0019
   ["metric_daily", "shop_revenue_minor"], // 0019
   ["client_economics", "value_sources"], // 0019
+  ["ad_account_credentials", "expiry_notified_at"], // 0024
+  ["pending_ad_connections", "token_expires_at"], // 0024
 ];
 /** Foreign keys to auth.users that must be gone after migration 0018 (they would block account deletion). */
 const FORBIDDEN_FKS = ["report_snapshots_created_by_fkey", "report_deliveries_sent_by_fkey", "invitations_invited_by_fkey"];

@@ -556,6 +556,7 @@ Supabase org GLIO MARKETING, free plan.
 | "glio marketing", Frankfurt, current | 20261130000001_meta | 2026-11-30 | SQL editor (statements as in the file, comments omitted) | true / 57 ✔ |
 | "glio marketing", Frankfurt, current | 20261130000002_token_expiry | 2026-11-30 | SQL editor (statements as in the file, comments omitted) | true / true / 57 ✔ |
 | "glio marketing", Frankfurt, current | 20261201000001_google_ads | 2026-12-01 | SQL editor (statements as in the file, comments omitted) | true / 57 ✔ |
+| "glio marketing", Frankfurt, current | 20261205000001_onboarding | 2026-12-05 | SQL editor (statements as in the file, comments omitted) | true / true / 65 ✔ |
 | "glio marketing", Tokyo (`ap-northeast-1`), **retired**, to be deleted | 20261116000001_tenancy | 2026-11-16 | SQL editor | 7 / true / 20 / 3 ✔ |
 
 Frankfurt project created with "Automatically expose new tables" off and "Enable automatic RLS" on (ADR-007).

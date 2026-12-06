@@ -595,12 +595,15 @@ a.deck-kpi:hover { border-color: rgba(150,200,255,.55); background: rgba(255,255
 .deck-foot-mark span { color: #60a5fa; }
 .deck .num { unicode-bidi: isolate; }
 .deck-kpi-value, .deck-kpi-label { justify-self: start; }
-@page deck { size: 16in 9in; margin: 0; }
+/* Print: the deck sets the page to 16:9 landscape (see ReportDeck); one slide fills each page, nothing else prints. */
 @media print {
-  .deck { display: block; }
-  .deck-slide { page: deck; break-after: page; break-inside: avoid; border-radius: 0; width: 16in; height: 9in; aspect-ratio: auto; }
-  .deck-page .page-header, .deck-page .no-print, .shared-header { display: none !important; }
-  .deck-page { padding: 0 !important; }
+  html:has(.deck), body:has(.deck) { margin: 0 !important; padding: 0 !important; width: auto !important; max-width: none !important; background: #0b1220 !important; }
+  body:has(.deck) .app-shell, body:has(.deck) .app-main, body:has(.deck) main, body:has(.deck) .shared-shell, body:has(.deck) .shared-main, .deck-page {
+    display: block !important; margin: 0 !important; padding: 0 !important; gap: 0 !important; max-width: none !important; min-height: 0 !important; }
+  .deck-page > :not(.deck), body:has(.deck) .shared-header, body:has(.deck) .sidebar, body:has(.deck) .app-footer { display: none !important; }
+  .deck { display: block; gap: 0; margin: 0 !important; }
+  .deck-slide { width: 16in; height: 9in; aspect-ratio: auto; border-radius: 0; margin: 0; break-inside: avoid; break-after: page; }
+  .deck-slide:last-child { break-after: auto; }
 }
 .deck-delta { justify-self: start; font-size: calc(15 * var(--u)); font-weight: 700; }
 .deck-delta.good { color: #6fe3a5; }

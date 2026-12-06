@@ -78,7 +78,11 @@ describe("report deck", () => {
         }).figures } }} commentary={commentary} clientName="Test Client A1" lang={lang} t={dict[lang]} figureHref={(id) => `#${id}`} />,
       );
       writeFileSync(`${process.env.PREVIEW_OUT}/deck-${lang}.html`,
-        `<!DOCTYPE html><html lang="${lang}"><head><meta charset="utf-8"><style>${css}</style></head><body style="background:#e8edf4;padding:24px;max-width:1240px;margin:auto">${body}</body></html>`);
+        // Wrapped like the app's report page (shell, header, hint) so printing it shows what the user's browser prints.
+        `<!DOCTYPE html><html lang="${lang}"><head><meta charset="utf-8"><style>${css}</style></head><body style="background:#e8edf4;padding:24px;max-width:1240px;margin:auto">`
+        + `<div class="app-shell"><aside class="sidebar">nav</aside><div class="app-main"><main><div class="page report-page deck-page">`
+        + `<div class="page-header"><h1>Report</h1><button>Print / PDF</button></div><p class="fine-print no-print">hint</p>${body}`
+        + `<section class="card no-print">share</section></div></main><footer class="app-footer">footer</footer></div></div></body></html>`);
     }
   });
 });

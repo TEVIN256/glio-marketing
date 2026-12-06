@@ -7,7 +7,7 @@ import { isolateNumbers } from "./ReportView";
  * A stored report snapshot as 16:9 slides in GLIO's deck style (dark navy, blue glows, glowing
  * wordmark). Renders the snapshot exactly as stored and computes nothing: every number is a figure's
  * own display text, and each figure links to its provenance page when `figureHref` is given.
- * Prints one slide per page (named page "deck", 16:9 landscape).
+ * Prints one slide per 16:9 landscape page with no margins or blank pages (page size set below, print rules in globals.css).
  */
 
 const HEADLINE: MetricId[] = ["spend", "purchase_value", "roas", "conversions", "cpa", "clicks"];
@@ -86,6 +86,8 @@ export function ReportDeck({ report, commentary, clientName, lang, t, figureHref
 
   return (
     <div className="deck" dir={lang === "ar" ? "rtl" : "ltr"} lang={lang}>
+      {/* Printing a report: 16:9 landscape pages with no margins, one slide each (only pages that show a deck). */}
+      <style>{"@page { size: 16in 9in; margin: 0; }"}</style>
       <section className="deck-slide deck-cover" aria-label={t.deckReport}>
         <div className="deck-inner">
           <div className="deck-wordmark" aria-hidden="true">GLIO.</div>

@@ -1,4 +1,4 @@
-import { assertIsoDate, sha256OfJson } from "@glio/core";
+import { assertIsoDate, sha256OfJson, addDays, daysInclusive } from "@glio/core";
 import { type SqlExecutor, clientValueSources } from "@glio/sync";
 import { type CommentaryModel, type CommentaryResult, generateCommentary } from "./commentary.ts";
 import { type ChannelTotals, type ReportModel, buildReport } from "./figures.ts";
@@ -134,6 +134,29 @@ export interface SnapshotResult {
  * commentary, and store both as permanent records. What is stored is exactly
  * what the client will be shown.
  */
+/** The period of equal length just before `p`. */
+export function previousPeriodOf(p: { from: string; to: string }): { from: string; to: string } {
+  const days = daysInclusive(p.from, p.to);
+  return { from: addDays(p.from, -days), to: addDays(p.from, -1) };
+}
+
+/**
+ * True when every active ad account of the client has succeeded (non-intraday) syncs reaching from the start to
+ * the end of `p`. Without that, a comparison could show a jump that is only missing data (e.g. an account
+ * connected halfway through), so the report leaves the comparison out.
+ */
+export async function previousPeriodSynced(db: SqlExecutor, clientId: string, p: { from: string; to: string }): Promise<boolean> {
+  const rows = await db.query(
+    `select min(r.date_from)::text as first, max(r.date_to)::text as last
+     from public.ad_accounts a
+     left join public.sync_runs r on r.ad_account_id = a.id and r.status = 'succeeded' and r.kind <> 'intraday'
+     where a.client_id = $1 and a.status = 'active'
+     group by a.id`,
+    [clientId],
+  );
+  return rows.length > 0 && rows.every((r) => r.first !== null && r.first <= p.from && r.last >= p.to);
+}
+
 export async function createReportSnapshot(deps: SnapshotDeps, args: SnapshotArgs): Promise<SnapshotResult> {
   assertIsoDate(args.dateFrom);
   assertIsoDate(args.dateTo);
@@ -145,9 +168,14 @@ export async function createReportSnapshot(deps: SnapshotDeps, args: SnapshotArg
 
   const period = { from: args.dateFrom, to: args.dateTo };
   const { channels, total, valueSources } = await loadChannelTotals(deps.db, args.clientId, period);
-  const report = buildReport({ period, channels, total, valueSources, digits: args.digits ?? "latn" });
+  const current = buildReport({ period, channels, total, valueSources, digits: args.digits ?? "latn" });
+  // The commentary is written from this period's figures only (unchanged input and validation).
+  const commentary = await generateCommentary(deps.model, current);
+  const previous = previousPeriodOf(period);
+  const report: ReportModel = (await previousPeriodSynced(deps.db, args.clientId, previous))
+    ? { ...current, comparison: { period: previous, figures: buildReport({ ...(await loadChannelTotals(deps.db, args.clientId, previous)), period: previous, digits: args.digits ?? "latn" }).figures } }
+    : { ...current, comparisonMissing: "not_synced" };
   const reportSha256 = sha256OfJson(report);
-  const commentary = await generateCommentary(deps.model, report);
 
   const ids = await deps.db.transaction(async (q) => {
     const [c] = await q(

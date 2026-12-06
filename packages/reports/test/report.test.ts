@@ -166,6 +166,26 @@ describe("M5 gate", () => {
   });
 });
 
+describe("previous period comparison (ADR-051)", () => {
+  it("is left out (with the reason) until GLIO has synced the whole previous period, then stored with the report", async () => {
+    const a = await createReportSnapshot({ db: exec, model: honestModel }, { clientId, ...PERIOD, createdByLabel: "scheduler" });
+    expect(a.report.comparison).toBeUndefined();
+    expect(a.report.comparisonMissing).toBe("not_synced");
+
+    // The account is connected (active) and a succeeded sync covers 2025-12-29..2026-01-03 (the 3 days before and the report).
+    await exec.query("update ad_accounts set status = 'active' where id = $1", [accountId]);
+    await exec.query(
+      `insert into sync_runs (workspace_id, client_id, ad_account_id, platform, kind, date_from, date_to, status)
+       values ($1, $2, $3, 'tiktok', 'backfill', '2025-12-29', '2026-01-03', 'succeeded')`, [wsId, clientId, accountId]);
+    const b = await createReportSnapshot({ db: exec, model: honestModel }, { clientId, ...PERIOD, createdByLabel: "scheduler" });
+    expect(b.report.comparisonMissing).toBeUndefined();
+    expect(b.report.comparison!.period).toEqual({ from: "2025-12-29", to: "2025-12-31" });
+    expect(b.report.comparison!.figures).toEqual([]); // no delivery in those 3 days: no figures, so no change is shown
+    // The commentary is still written (and verified) from this period's figures only.
+    await verifySnapshot(b.snapshotId);
+  });
+});
+
 describe("snapshots are permanent", () => {
   it("cannot be edited or deleted, by anyone", async () => {
     for (const t of ["report_snapshots", "ai_commentary"]) {

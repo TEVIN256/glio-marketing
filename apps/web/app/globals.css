@@ -602,3 +602,9 @@ a.deck-kpi:hover { border-color: rgba(150,200,255,.55); background: rgba(255,255
   .deck-page .page-header, .deck-page .no-print, .shared-header { display: none !important; }
   .deck-page { padding: 0 !important; }
 }
+.deck-delta { justify-self: start; font-size: calc(15 * var(--u)); font-weight: 700; }
+.deck-delta.good { color: #6fe3a5; }
+.deck-delta.bad { color: #ff9b8f; }
+.deck-delta.neutral { color: #c5d3e6; }
+.deck-kpi.small .deck-delta { font-size: calc(12 * var(--u)); }
+.deck-note { margin: calc(8 * var(--u)) 0 0; font-size: calc(14 * var(--u)); opacity: .7; }

@@ -46,12 +46,36 @@ describe("report deck", () => {
     expect(html).not.toContain("href="); // shared view: no links
   });
 
+  it("shows the change vs the previous period from the stored comparison, or says why there is none", () => {
+    const prevRep = buildReport({
+      period: { from: "2026-10-02", to: "2026-10-31" },
+      channels: [ch("tiktok", 2_400_000n, 30_000_000n, 2500n, 80_000n, 2_100_000n), ch("snapchat", 500_000n, 3_000_000n, 280n, 9_000n, 650_000n)],
+      total: ch("total", 2_900_000n, 33_000_000n, 2780n, 89_000n, 2_750_000n), digits: "latn",
+    });
+    const withPrev = { ...report, comparison: { period: prevRep.period, figures: prevRep.figures } };
+    const html = renderToStaticMarkup(<ReportDeck report={withPrev} commentary={commentary} clientName="Test Client A1" lang="en" t={dict.en} />);
+    expect(html).toContain("vs 2 – 31 October 2026");
+    expect(html).toContain('class="deck-delta good"'); // purchase value up
+    expect(html).toContain('class="deck-delta neutral"'); // spend: neither good nor bad
+    expect(html).toContain("18.9%"); // spend 29,000 → 34,486
+
+    const missing = renderToStaticMarkup(
+      <ReportDeck report={{ ...report, comparisonMissing: "not_synced" }} commentary={commentary} clientName="Test Client A1" lang="en" t={dict.en} />,
+    );
+    expect(missing).toContain(dict.en.deckNoComparison.replace("'", "&#x27;"));
+    expect(missing).not.toContain("deck-delta");
+  });
+
   it("preview (local only)", () => {
     if (!process.env.PREVIEW_OUT) return;
     const css = readFileSync(join(import.meta.dirname, "../app/globals.css"), "utf8");
     for (const lang of ["en", "ar"] as const) {
       const body = renderToStaticMarkup(
-        <ReportDeck report={report} commentary={commentary} clientName="Test Client A1" lang={lang} t={dict[lang]} figureHref={(id) => `#${id}`} />,
+        <ReportDeck report={{ ...report, comparison: { period: { from: "2026-10-02", to: "2026-10-31" }, figures: buildReport({
+          period: { from: "2026-10-02", to: "2026-10-31" },
+          channels: [ch("tiktok", 2_400_000n, 30_000_000n, 2500n, 80_000n, 2_100_000n), ch("snapchat", 500_000n, 3_000_000n, 280n, 9_000n, 650_000n)],
+          total: ch("total", 2_900_000n, 33_000_000n, 2780n, 89_000n, 2_750_000n), digits: "latn",
+        }).figures } }} commentary={commentary} clientName="Test Client A1" lang={lang} t={dict[lang]} figureHref={(id) => `#${id}`} />,
       );
       writeFileSync(`${process.env.PREVIEW_OUT}/deck-${lang}.html`,
         `<!DOCTYPE html><html lang="${lang}"><head><meta charset="utf-8"><style>${css}</style></head><body style="background:#e8edf4;padding:24px;max-width:1240px;margin:auto">${body}</body></html>`);

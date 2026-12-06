@@ -1,5 +1,6 @@
 import { type Figure, METRIC_ORDER, type MetricId, type ReportModel, SCOPE_LABELS, metricLabel } from "@glio/reports";
 import type { Dict, Lang } from "@/lib/i18n";
+import { figureDelta } from "@/lib/delta";
 import { isolateNumbers } from "./ReportView";
 
 /**
@@ -46,18 +47,28 @@ export function ReportDeck({ report, commentary, clientName, lang, t, figureHref
   const reconNote = allOk ? t.deckReconOk : anyDrift ? t.deckReconDrift : t.deckReconPartial;
   const multi = channels.length > 1;
   const total = 2 + (multi ? 1 + channels.length : 0) + 1;
+  // Previous period (stored with the report since 2026-12-06, ADR-051); the change is computed exactly from both figures.
+  const prev = report.comparison;
+  const prevFig = (scope: string, m: MetricId) => prev?.figures.find((f) => f.scope === scope && f.metric === m);
+  const vsPrev = prev ? ` · ${t.deckVs.replace("{period}", deckPeriod(prev.period.from, prev.period.to, lang))}` : "";
 
   // A figure's own display text; return on ad spend gets its "×" (the value itself is unchanged).
   const value = (f: Figure | undefined) => (f && f.status === "value" && f.display ? `${f.display[lang]}${f.metric === "roas" ? "×" : ""}` : null);
-  const Tile = ({ f, m, small }: { f: Figure | undefined; m: MetricId; small?: boolean }) => {
+  const Tile = ({ f, m, small, scope }: { f: Figure | undefined; m: MetricId; small?: boolean; scope: string }) => {
     const label = metricLabel(m, lang, report.valueSources);
     const v = value(f);
+    const d = prev ? figureDelta(f, prevFig(scope, m)) : null;
     const body = (
       <>
         <span className="deck-kpi-label">{label}</span>
         <span className={v ? "deck-kpi-value num" : "deck-kpi-value deck-missing"} dir={v && m === "roas" ? "ltr" : undefined}>
           {v ?? (f?.status === "not_applicable" ? t.notApplicable : t.notProvided)}
         </span>
+        {d && (
+          <span className={`deck-delta ${d.tone}`}>
+            {d.direction === "up" ? "▲" : d.direction === "down" ? "▼" : "■"} <span className="num">{d.percent}%</span>
+          </span>
+        )}
       </>
     );
     const cls = small ? "deck-kpi small" : "deck-kpi";
@@ -90,12 +101,13 @@ export function ReportDeck({ report, commentary, clientName, lang, t, figureHref
       <section className="deck-slide" aria-labelledby="deck-results">
         <div className="deck-inner">
           <h2 id="deck-results" className="deck-title">{t.deckResults}</h2>
-          <p className="deck-kicker">{scopeName(headScope)} · {period}</p>
+          <p className="deck-kicker">{scopeName(headScope)} · {period}{vsPrev}</p>
+          {report.comparisonMissing === "not_synced" && <p className="deck-note">{t.deckNoComparison}</p>}
           <div className="deck-grid">
-            {HEADLINE.map((m) => <Tile key={m} f={fig(headScope, m)} m={m} />)}
+            {HEADLINE.map((m) => <Tile key={m} f={fig(headScope, m)} m={m} scope={headScope} />)}
           </div>
           <div className="deck-grid small">
-            {SECONDARY.map((m) => <Tile key={m} f={fig(headScope, m)} m={m} small />)}
+            {SECONDARY.map((m) => <Tile key={m} f={fig(headScope, m)} m={m} scope={headScope} small />)}
           </div>
           <Foot note={reconNote} page={2} />
         </div>
@@ -141,12 +153,12 @@ export function ReportDeck({ report, commentary, clientName, lang, t, figureHref
         <section key={s} className="deck-slide" aria-labelledby={`deck-ch-${s}`}>
           <div className="deck-inner">
             <h2 id={`deck-ch-${s}`} className="deck-title">{scopeName(s)}</h2>
-            <p className="deck-kicker">{period}</p>
+            <p className="deck-kicker">{period}{vsPrev}</p>
             <div className="deck-grid">
-              {HEADLINE.map((m) => <Tile key={m} f={fig(s, m)} m={m} />)}
+              {HEADLINE.map((m) => <Tile key={m} f={fig(s, m)} m={m} scope={s} />)}
             </div>
             <div className="deck-grid small">
-              {SECONDARY.map((m) => <Tile key={m} f={fig(s, m)} m={m} small />)}
+              {SECONDARY.map((m) => <Tile key={m} f={fig(s, m)} m={m} scope={s} small />)}
             </div>
             <Foot note={report.channels.find((c) => c.scope === s)?.reconciliation === "ok" ? t.reconOk : reconNote} page={4 + i} />
           </div>

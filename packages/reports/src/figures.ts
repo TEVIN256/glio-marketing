@@ -55,6 +55,13 @@ export interface ReportModel {
   figures: Figure[];
   /** Which sales count as purchase value (website / app / shop). Absent in reports made before 2026-11-27 = website. */
   valueSources?: string[];
+  /**
+   * The equal-length period just before, built the same way, for "vs previous period" (ADR-051). Present only
+   * when GLIO's sync history covers that whole period; reports made before 2026-12-06 have neither field.
+   */
+  comparison?: { period: { from: string; to: string }; figures: Figure[] };
+  /** Why a report made since 2026-12-06 has no comparison: GLIO hasn't synced the whole previous period. */
+  comparisonMissing?: "not_synced";
 }
 
 /** The order figures are shown in everywhere (dashboard tiles, report page, shared page, email). */

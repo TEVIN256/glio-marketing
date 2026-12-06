@@ -3,6 +3,7 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { DEMO_EXTERNAL_ID, GoogleAdsConnector, MetaConnector, SnapchatConnector, TikTokConnector, ZidConnector, demoTikTokFetch } from "@glio/connectors";
+import { addDays, todayIn } from "@glio/core";
 import { ClaudeCommentaryModel, ResendMailer, createReportSnapshot, deliverReport, normalizeRecipients } from "@glio/reports";
 import { InMemorySecretStore, VaultSecretStore, deleteClientData, disconnectAdAccount, disconnectStore, reconcile, runSync } from "@glio/sync";
 import { clientAccess } from "@/lib/authz";
@@ -25,6 +26,8 @@ export async function generateReport(formData: FormData) {
   const to = String(formData.get("to"));
   const base = `/w/${ws}/c/${client}`;
   if (!ISO.test(from) || !ISO.test(to) || to < from) redirect(`${base}?e=period`);
+  // Reports cover finished days only (Riyadh): no period ending today or later.
+  if (to > addDays(todayIn("Asia/Riyadh"), -1)) redirect(`${base}?e=period_future&from=${from}&to=${to}`);
 
   const access = await clientAccess(ws, client);
   if (!access.canGenerate) redirect(`${base}?e=forbidden`);
@@ -189,6 +192,8 @@ export async function sendReportNow(formData: FormData) {
   const to = String(formData.get("to"));
   const base = `/w/${ws}/c/${client}`;
   if (!ISO.test(from) || !ISO.test(to) || to < from) redirect(`${base}?e=period`);
+  // Reports cover finished days only (Riyadh): no period ending today or later.
+  if (to > addDays(todayIn("Asia/Riyadh"), -1)) redirect(`${base}?e=period_future&from=${from}&to=${to}`);
   const access = await clientAccess(ws, client);
   if (!access.canManage) redirect(`${base}?e=forbidden`);
 

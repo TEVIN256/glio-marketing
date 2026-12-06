@@ -1,4 +1,4 @@
-import { assertIsoDate, sha256OfJson, addDays, daysInclusive } from "@glio/core";
+import { assertIsoDate, sha256OfJson, addDays, daysInclusive, todayIn } from "@glio/core";
 import { type SqlExecutor, clientValueSources } from "@glio/sync";
 import { type CommentaryModel, type CommentaryResult, generateCommentary } from "./commentary.ts";
 import { type ChannelTotals, type ReportModel, buildReport } from "./figures.ts";
@@ -161,6 +161,10 @@ export async function createReportSnapshot(deps: SnapshotDeps, args: SnapshotArg
   assertIsoDate(args.dateFrom);
   assertIsoDate(args.dateTo);
   if (args.dateTo < args.dateFrom) throw new Error("Report period ends before it starts");
+  // A report covers finished days only: today (Riyadh) is still running and later days have no data yet.
+  if (args.dateTo >= todayIn("Asia/Riyadh")) {
+    throw Object.assign(new Error("Report period must end yesterday or earlier"), { code: "REPORT_PERIOD_NOT_OVER" });
+  }
   if (!args.createdBy && !args.createdByLabel) throw new Error("A snapshot needs a creator (user id or label)");
 
   const [client] = await deps.db.query("select id, workspace_id from public.clients where id = $1", [args.clientId]);

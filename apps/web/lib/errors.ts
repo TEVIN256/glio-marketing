@@ -69,6 +69,7 @@ export const ERROR_HINTS: Record<string, { ar: string; en: string }> = {
   RESEND_401: { ar: "مفتاح Resend غير صحيح.", en: "The Resend API key is invalid." },
   RESEND_403: { ar: "مفتاح Resend لا يملك صلاحية الإرسال من هذا النطاق.", en: "The Resend key may not send from this domain." },
   RESEND_422: { ar: "رفض Resend الرسالة: تحقق من توثيق النطاق في Resend ومن عناوين المستلمين.", en: "Resend rejected the email: check the domain is verified in Resend and the recipients are valid." },
+  REPORT_PERIOD_NOT_OVER: { ar: "التقرير يغطي الأيام المكتملة فقط: اجعل تاريخ النهاية أمس أو قبله.", en: "Reports cover finished days only: set the end date to yesterday or earlier." },
   NO_RECIPIENTS: { ar: "أضف مستلمًا واحدًا على الأقل واحفظ أولًا.", en: "Add at least one recipient and save first." },
   GUARDRAIL_MAX_INCREASE: { ar: "الزيادة أكبر من الحد المسموح في التغيير الواحد (حدود الأمان).", en: "The increase is above the per-change limit (safety limits)." },
   GUARDRAIL_MAX_DAILY_BUDGET: { ar: "الميزانية أعلى من الحد الأقصى اليومي لهذا العميل (حدود الأمان).", en: "The budget is above this client's maximum daily budget (safety limits)." },

@@ -173,6 +173,7 @@ export default async function ClientDashboard({
         <p className="notice error" role="alert">{t.deleteClientError} {q.code && <code className="num">({q.code})</code>}</p>
       )}
       {q.e === "period" && <p className="notice error" role="alert">{t.periodError}</p>}
+      {q.e === "period_future" && <p className="notice error" role="alert">{t.periodFutureError}</p>}
       {q.e === "recipients" && <p className="notice error" role="alert">{t.emailRecipientsError}</p>}
       {(q.e === "report" || q.e === "demo" || q.e === "tiktok" || q.e === "sync" || q.e === "email" || q.e === "store" || q.e === "snapchat" || q.e === "meta" || q.e === "google") && (
         <p className="notice error" role="alert">

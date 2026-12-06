@@ -166,6 +166,14 @@ describe("M5 gate", () => {
   });
 });
 
+describe("report periods", () => {
+  it("refuses a period that ends today or later (Riyadh): reports cover finished days only", async () => {
+    const { todayIn } = await import("@glio/core");
+    await expect(createReportSnapshot({ db: exec, model: honestModel }, { clientId, dateFrom: "2026-01-01", dateTo: todayIn("Asia/Riyadh"), createdByLabel: "scheduler" }))
+      .rejects.toMatchObject({ code: "REPORT_PERIOD_NOT_OVER" });
+  });
+});
+
 describe("previous period comparison (ADR-051)", () => {
   it("is left out (with the reason) until GLIO has synced the whole previous period, then stored with the report", async () => {
     const a = await createReportSnapshot({ db: exec, model: honestModel }, { clientId, ...PERIOD, createdByLabel: "scheduler" });

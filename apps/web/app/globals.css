@@ -542,3 +542,63 @@ a.sidebar-user:hover { color: #fff; text-decoration: underline; }
 .onb-msg textarea { width: 100%; min-height: 110px; font: inherit; }
 .choice-inline { display: inline-flex !important; align-items: center; gap: 6px; grid-auto-flow: column; }
 .link-button { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; }
+
+/* ---------- Report deck: GLIO slide template (dark navy, blue glows, grain) ---------- */
+.deck { display: grid; gap: 22px; --deck-latin: "Inter", "IBM Plex Sans Arabic", system-ui, sans-serif; }
+.deck-slide { container-type: inline-size; aspect-ratio: 16 / 9; width: 100%; border-radius: 14px; overflow: hidden; position: relative;
+  color: #e9eef5; font-family: var(--deck-latin);
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  background:
+    radial-gradient(60% 55% at 8% 30%, rgba(23, 130, 196, 0.55), transparent 70%),
+    radial-gradient(45% 60% at 98% 35%, rgba(20, 120, 190, 0.45), transparent 70%),
+    radial-gradient(70% 60% at 55% 110%, rgba(16, 70, 120, 0.55), transparent 70%),
+    linear-gradient(160deg, #0d1626 0%, #0b1220 45%, #102236 100%); }
+.deck[dir="rtl"] .deck-slide { font-family: "IBM Plex Sans Arabic", var(--deck-latin); }
+.deck-slide::after { content: ""; position: absolute; inset: 0; opacity: .16; pointer-events: none;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)' opacity='.55'/></svg>"); }
+.deck-inner { --u: calc(100cqw / 1440); position: absolute; inset: 0; padding: calc(80 * var(--u)) calc(84 * var(--u)); z-index: 1; }
+.deck-wordmark { font-family: "Inter", system-ui, sans-serif; font-weight: 900; letter-spacing: calc(-2 * var(--u)); color: #fff; direction: ltr;
+  text-shadow: 0 0 calc(18 * var(--u)) rgba(255,255,255,.55), 0 0 calc(42 * var(--u)) rgba(120,190,255,.45); }
+.deck-cover .deck-wordmark { position: absolute; inset-inline-start: calc(84 * var(--u)); top: calc(290 * var(--u)); font-size: calc(190 * var(--u)); line-height: 1; }
+.deck[dir="rtl"] .deck-cover .deck-wordmark { inset-inline-start: auto; left: calc(84 * var(--u)); }
+.deck-cover-title { position: absolute; inset-inline-end: calc(120 * var(--u)); bottom: calc(140 * var(--u)); }
+.deck[dir="rtl"] .deck-cover-title { inset-inline-end: auto; right: calc(120 * var(--u)); }
+.deck-cover-title .l1 { font-size: calc(64 * var(--u)); font-weight: 300; letter-spacing: calc(1 * var(--u)); line-height: 1; }
+.deck-cover-title .l2 { font-size: calc(64 * var(--u)); font-weight: 900; line-height: 1.05; }
+.deck-cover-title .client { margin-top: calc(18 * var(--u)); font-size: calc(26 * var(--u)); font-weight: 800; letter-spacing: calc(1 * var(--u)); text-align: center; text-transform: uppercase; }
+.deck-cover-title .period { margin-top: calc(6 * var(--u)); font-size: calc(18 * var(--u)); font-weight: 500; opacity: .8; text-align: center; }
+.deck-title { margin: 0; font-size: calc(64 * var(--u)); font-weight: 800; letter-spacing: calc(-1 * var(--u)); color: #e6ebf2; line-height: 1.1; }
+.deck-kicker { margin: calc(18 * var(--u)) 0 0; font-size: calc(20 * var(--u)); font-weight: 700; text-transform: uppercase; letter-spacing: calc(.3 * var(--u)); }
+.deck-grid { margin-top: calc(40 * var(--u)); display: grid; grid-template-columns: repeat(3, 1fr); gap: calc(20 * var(--u)); }
+.deck-grid.small { margin-top: calc(20 * var(--u)); }
+.deck-kpi { display: grid; gap: calc(8 * var(--u)); border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.05); border-radius: calc(18 * var(--u));
+  padding: calc(22 * var(--u)) calc(26 * var(--u)); color: inherit; text-decoration: none; }
+a.deck-kpi:hover { border-color: rgba(150,200,255,.55); background: rgba(255,255,255,.08); }
+.deck-kpi-label { font-size: calc(15 * var(--u)); font-weight: 700; text-transform: uppercase; letter-spacing: calc(.6 * var(--u)); opacity: .75; }
+.deck-kpi-value { font-size: calc(42 * var(--u)); font-weight: 800; letter-spacing: calc(-1 * var(--u)); line-height: 1.1; }
+.deck-kpi.small { padding: calc(14 * var(--u)) calc(22 * var(--u)); }
+.deck-kpi.small .deck-kpi-label { font-size: calc(13 * var(--u)); }
+.deck-kpi.small .deck-kpi-value { font-size: calc(26 * var(--u)); }
+.deck-missing { opacity: .55; font-weight: 600; font-size: .7em; }
+.deck-table { margin-top: calc(36 * var(--u)); width: 100%; border-collapse: collapse; font-size: calc(19 * var(--u)); }
+.deck-table th, .deck-table td { text-align: start; padding: calc(14 * var(--u)) calc(6 * var(--u)); border-top: 1px solid rgba(255,255,255,.12); }
+.deck-table thead th { border-top: 0; font-size: calc(13 * var(--u)); text-transform: uppercase; letter-spacing: calc(.6 * var(--u)); opacity: .7; padding-bottom: calc(10 * var(--u)); }
+.deck-table tbody th { font-weight: 700; }
+.deck-table .n { text-align: end; font-weight: 600; font-variant-numeric: tabular-nums; }
+.deck-table a { color: inherit; text-decoration: none; }
+.deck-table a:hover { text-decoration: underline; }
+.deck-commentary { margin: calc(30 * var(--u)) 0 0; max-width: calc(1150 * var(--u)); font-size: calc(24 * var(--u)); line-height: 1.6; font-weight: 500; }
+.deck-commentary.long { font-size: calc(19 * var(--u)); }
+.deck-foot { position: absolute; inset-inline: calc(84 * var(--u)); bottom: calc(38 * var(--u)); display: flex; justify-content: space-between; align-items: center; gap: calc(20 * var(--u));
+  font-size: calc(13 * var(--u)); opacity: .6; letter-spacing: calc(.3 * var(--u)); }
+.deck-foot-mark { font-family: "Inter", system-ui, sans-serif; font-weight: 900; font-size: calc(17 * var(--u)); direction: ltr; }
+.deck-foot-mark span { color: #60a5fa; }
+.deck .num { unicode-bidi: isolate; }
+.deck-kpi-value, .deck-kpi-label { justify-self: start; }
+@page deck { size: 16in 9in; margin: 0; }
+@media print {
+  .deck { display: block; }
+  .deck-slide { page: deck; break-after: page; break-inside: avoid; border-radius: 0; width: 16in; height: 9in; aspect-ratio: auto; }
+  .deck-page .page-header, .deck-page .no-print, .shared-header { display: none !important; }
+  .deck-page { padding: 0 !important; }
+}

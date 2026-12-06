@@ -1,0 +1,168 @@
+import { type Figure, METRIC_ORDER, type MetricId, type ReportModel, SCOPE_LABELS, metricLabel } from "@glio/reports";
+import type { Dict, Lang } from "@/lib/i18n";
+import { isolateNumbers } from "./ReportView";
+
+/**
+ * A stored report snapshot as 16:9 slides in GLIO's deck style (dark navy, blue glows, glowing
+ * wordmark). Renders the snapshot exactly as stored and computes nothing: every number is a figure's
+ * own display text, and each figure links to its provenance page when `figureHref` is given.
+ * Prints one slide per page (named page "deck", 16:9 landscape).
+ */
+
+const HEADLINE: MetricId[] = ["spend", "purchase_value", "roas", "conversions", "cpa", "clicks"];
+const SECONDARY: MetricId[] = ["impressions", "ctr", "cpc"];
+const TABLE: MetricId[] = ["spend", "purchase_value", "roas", "conversions", "cpa"];
+
+export interface ReportDeckProps {
+  report: ReportModel;
+  commentary: { ar: string; en: string; source: "llm" | "template" };
+  clientName: string;
+  lang: Lang;
+  t: Dict;
+  figureHref?: (figureId: string) => string;
+}
+
+/** "1 – 30 November 2026" / "1 – 30 نوفمبر 2026" (Gregorian, Western digits). */
+export function deckPeriod(from: string, to: string, lang: Lang): string {
+  const loc = lang === "ar" ? "ar-SA-u-ca-gregory-nu-latn" : "en-GB";
+  const d = (s: string) => new Date(`${s}T12:00:00Z`);
+  const fmt = (s: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(loc, { timeZone: "UTC", ...o }).format(d(s));
+  const full = { day: "numeric", month: "long", year: "numeric" } as const;
+  if (from === to) return fmt(from, full);
+  if (from.slice(0, 7) === to.slice(0, 7)) return `${fmt(from, { day: "numeric" })} – ${fmt(to, full)}`;
+  if (from.slice(0, 4) === to.slice(0, 4)) return `${fmt(from, { day: "numeric", month: "long" })} – ${fmt(to, full)}`;
+  return `${fmt(from, full)} – ${fmt(to, full)}`;
+}
+
+export function ReportDeck({ report, commentary, clientName, lang, t, figureHref }: ReportDeckProps) {
+  const channels = report.channels.map((c) => c.scope);
+  const hasTotal = report.figures.some((f) => f.scope === "total");
+  const headScope = hasTotal ? "total" : channels[0] ?? "total";
+  const fig = (scope: string, m: MetricId) => report.figures.find((f) => f.scope === scope && f.metric === m);
+  const scopeName = (s: string) => SCOPE_LABELS[s]?.[lang] ?? s;
+  const period = deckPeriod(report.period.from, report.period.to, lang);
+  const allOk = report.channels.length > 0 && report.channels.every((c) => c.reconciliation === "ok");
+  const anyDrift = report.channels.some((c) => c.reconciliation === "drift");
+  const reconNote = allOk ? t.deckReconOk : anyDrift ? t.deckReconDrift : t.deckReconPartial;
+  const multi = channels.length > 1;
+  const total = 2 + (multi ? 1 + channels.length : 0) + 1;
+
+  // A figure's own display text; return on ad spend gets its "×" (the value itself is unchanged).
+  const value = (f: Figure | undefined) => (f && f.status === "value" && f.display ? `${f.display[lang]}${f.metric === "roas" ? "×" : ""}` : null);
+  const Tile = ({ f, m, small }: { f: Figure | undefined; m: MetricId; small?: boolean }) => {
+    const label = metricLabel(m, lang, report.valueSources);
+    const v = value(f);
+    const body = (
+      <>
+        <span className="deck-kpi-label">{label}</span>
+        <span className={v ? "deck-kpi-value num" : "deck-kpi-value deck-missing"} dir={v && m === "roas" ? "ltr" : undefined}>
+          {v ?? (f?.status === "not_applicable" ? t.notApplicable : t.notProvided)}
+        </span>
+      </>
+    );
+    const cls = small ? "deck-kpi small" : "deck-kpi";
+    return v && figureHref && f
+      ? <a className={cls} href={figureHref(f.id)} aria-label={`${label}: ${v}. ${t.viewSource}`}>{body}</a>
+      : <div className={cls}>{body}</div>;
+  };
+  const Foot = ({ note, page }: { note: string; page: number }) => (
+    <div className="deck-foot">
+      <span className="deck-foot-mark">GLIO<span>.</span></span>
+      <span>{note}</span>
+      <span className="num">{page} / {total}</span>
+    </div>
+  );
+
+  return (
+    <div className="deck" dir={lang === "ar" ? "rtl" : "ltr"} lang={lang}>
+      <section className="deck-slide deck-cover" aria-label={t.deckReport}>
+        <div className="deck-inner">
+          <div className="deck-wordmark" aria-hidden="true">GLIO.</div>
+          <div className="deck-cover-title">
+            <div className="l1">{t.deckPerformance}</div>
+            <div className="l2">{t.deckReport}</div>
+            <div className="client"><bdi>{clientName}</bdi></div>
+            <div className="period">{period}</div>
+          </div>
+        </div>
+      </section>
+
+      <section className="deck-slide" aria-labelledby="deck-results">
+        <div className="deck-inner">
+          <h2 id="deck-results" className="deck-title">{t.deckResults}</h2>
+          <p className="deck-kicker">{scopeName(headScope)} · {period}</p>
+          <div className="deck-grid">
+            {HEADLINE.map((m) => <Tile key={m} f={fig(headScope, m)} m={m} />)}
+          </div>
+          <div className="deck-grid small">
+            {SECONDARY.map((m) => <Tile key={m} f={fig(headScope, m)} m={m} small />)}
+          </div>
+          <Foot note={reconNote} page={2} />
+        </div>
+      </section>
+
+      {multi && (
+        <section className="deck-slide" aria-labelledby="deck-channels">
+          <div className="deck-inner">
+            <h2 id="deck-channels" className="deck-title">{t.deckByChannel}</h2>
+            <p className="deck-kicker">{t.deckByChannelKicker}</p>
+            <table className="deck-table">
+              <thead>
+                <tr>
+                  <th scope="col">{t.deckChannel}</th>
+                  {TABLE.map((m) => <th key={m} scope="col" className="n">{metricLabel(m, lang, report.valueSources)}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {channels.map((s) => (
+                  <tr key={s}>
+                    <th scope="row">{scopeName(s)}</th>
+                    {TABLE.map((m) => {
+                      const f = fig(s, m);
+                      const v = value(f);
+                      return (
+                        <td key={m} className="n">
+                          {v && figureHref && f
+                            ? <a href={figureHref(f.id)} className="num" dir={m === "roas" ? "ltr" : undefined}>{v}</a>
+                            : <span className={v ? "num" : "deck-missing"} dir={v && m === "roas" ? "ltr" : undefined}>{v ?? "—"}</span>}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <Foot note={reconNote} page={3} />
+          </div>
+        </section>
+      )}
+
+      {multi && channels.map((s, i) => (
+        <section key={s} className="deck-slide" aria-labelledby={`deck-ch-${s}`}>
+          <div className="deck-inner">
+            <h2 id={`deck-ch-${s}`} className="deck-title">{scopeName(s)}</h2>
+            <p className="deck-kicker">{period}</p>
+            <div className="deck-grid">
+              {HEADLINE.map((m) => <Tile key={m} f={fig(s, m)} m={m} />)}
+            </div>
+            <div className="deck-grid small">
+              {SECONDARY.map((m) => <Tile key={m} f={fig(s, m)} m={m} small />)}
+            </div>
+            <Foot note={report.channels.find((c) => c.scope === s)?.reconciliation === "ok" ? t.reconOk : reconNote} page={4 + i} />
+          </div>
+        </section>
+      ))}
+
+      <section className="deck-slide" aria-labelledby="deck-meaning">
+        <div className="deck-inner">
+          <h2 id="deck-meaning" className="deck-title">{t.deckMeaning}</h2>
+          <p className="deck-kicker">{commentary.source === "llm" ? t.deckMeaningAi : t.deckMeaningTemplate}</p>
+          <p className={`deck-commentary${(lang === "ar" ? commentary.ar : commentary.en).length > 900 ? " long" : ""}`}>
+            {isolateNumbers(lang === "ar" ? commentary.ar : commentary.en)}
+          </p>
+          <Foot note={t.deckAiNote} page={total} />
+        </div>
+      </section>
+    </div>
+  );
+}

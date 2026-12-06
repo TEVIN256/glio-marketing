@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { openShare } from "@glio/reports";
 import { switchLanguage } from "@/app/actions";
-import { ReportView } from "@/components/ReportView";
+import { PrintButton } from "@/components/app/PrintButton";
+import { ReportDeck } from "@/components/ReportDeck";
 import { getDict } from "@/lib/i18n";
 import { serverDb } from "@/lib/server-db";
 
@@ -25,7 +26,7 @@ export default async function SharedReportPage({ params }: { params: Promise<{ t
       </header>
       <main className="shared-main">
         {shared ? (
-          <div className="page report-page">
+          <div className="page report-page deck-page">
             <header className="page-header">
               <div>
                 <p className="crumbs">{t.sharedReport}</p>
@@ -35,8 +36,9 @@ export default async function SharedReportPage({ params }: { params: Promise<{ t
                 </p>
               </div>
             </header>
-            <ReportView report={shared.report} commentary={shared.commentary} lang={lang} t={t} />
-            <p className="fine-print">{t.sharedFooter}</p>
+            <div className="row-actions no-print"><PrintButton label={t.printReport} /></div>
+            <ReportDeck report={shared.report} commentary={shared.commentary} clientName={shared.clientName} lang={lang} t={t} />
+            <p className="fine-print no-print">{t.sharedFooter}</p>
           </div>
         ) : (
           <section className="empty-state">

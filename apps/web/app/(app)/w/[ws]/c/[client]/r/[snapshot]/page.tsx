@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import type { ReportModel } from "@glio/reports";
 import { PageHeader } from "@/components/app/PageHeader";
 import { PrintButton } from "@/components/app/PrintButton";
-import { ReportView } from "@/components/ReportView";
+import { ReportDeck } from "@/components/ReportDeck";
 import { clientAccess } from "@/lib/authz";
 import { getDict } from "@/lib/i18n";
 import { SHARE_LINK_COOKIE } from "@/lib/invite-token";
@@ -59,7 +59,7 @@ export default async function SnapshotPage({
   const now = Date.now();
 
   return (
-    <div className="page report-page">
+    <div className="page report-page deck-page">
       <PageHeader
         crumbs={[
           { href: "/app", label: t.workspaces },
@@ -75,9 +75,11 @@ export default async function SnapshotPage({
         }
         actions={<PrintButton label={t.printReport} />}
       />
-      <ReportView
+      <p className="fine-print no-print">{t.deckPdfHint}</p>
+      <ReportDeck
         report={s.report as ReportModel}
         commentary={{ ar: c.text_ar, en: c.text_en, source: c.source }}
+        clientName={clientRow?.name ?? ""}
         lang={lang}
         t={t}
         figureHref={(id) => `/w/${ws}/c/${client}/r/${s.id}/f/${encodeURIComponent(id)}`}

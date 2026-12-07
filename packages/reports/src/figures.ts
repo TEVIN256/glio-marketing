@@ -11,7 +11,9 @@ import { type Digits, formatDecimal, formatMoney, formatPercent, roundRatio, tri
  * and denominator are kept in the figure.
  */
 
-export type MetricId = "spend" | "impressions" | "clicks" | "conversions" | "purchase_value" | "ctr" | "cpc" | "cpa" | "roas";
+export type MetricId = "spend" | "impressions" | "clicks" | "conversions" | "purchase_value" | "ctr" | "cpc" | "cpa" | "roas"
+  // Store sales (ADR-053): what the store itself sold, and net sales per riyal of all ad spend.
+  | "store_net_sales" | "store_orders" | "store_aov" | "overall_roas";
 export type FigureStatus = "value" | "not_provided" | "not_applicable";
 
 export type FigureValue =
@@ -29,6 +31,8 @@ export interface Figure {
   display?: { en: string; ar: string };
   reason?: string; // why there is no value
   rawPayloadIds: number[];
+  /** Store figures (ADR-053): the archived store order lists (`store_payloads`) the figure was computed from. */
+  storePayloadIds?: number[];
 }
 
 /** Sums for one platform (or the total) as loaded from metric_daily. */
@@ -62,6 +66,8 @@ export interface ReportModel {
   comparison?: {
     period: { from: string; to: string };
     figures: Figure[];
+    /** Store figures for the previous period, when the store was synced for all of it. */
+    store?: Figure[];
     /** The listed campaigns in the previous period, by scope (since 2026-12-07; empty figures = didn't run then). */
     campaigns?: Array<{ scope: string; figures: Figure[] }>;
   };
@@ -73,6 +79,13 @@ export interface ReportModel {
    * "campaign:<platform>:<id>") and cite the raw payloads they came from. The name is the latest one synced.
    */
   campaigns?: { count: number; top: Array<{ scope: string; platform: string; name: string | null; figures: Figure[] }> };
+  /**
+   * Store sales (ADR-053, reports made since 2026-12-07): only when GLIO has the store's figures for every day of
+   * the period. Figures have scope "store". Cancelled orders are left out; partial refunds are counted, not deducted.
+   */
+  store?: { platform: string; name: string | null; figures: Figure[]; cancelledOrders: number; partialRefunds: number };
+  /** A store is connected but GLIO doesn't have every day of the period yet: why the report has no store figures. */
+  storeMissing?: { daysWithData: number; periodDays: number };
 }
 
 /** The order figures are shown in everywhere (dashboard tiles, report page, shared page, email). */
@@ -88,6 +101,10 @@ export const METRIC_LABELS: Record<MetricId, { en: string; ar: string }> = {
   cpc: { en: "Cost per click", ar: "تكلفة النقرة" },
   cpa: { en: "Cost per conversion", ar: "تكلفة التحويل" },
   roas: { en: "Return on ad spend", ar: "العائد على الإنفاق الإعلاني" },
+  store_net_sales: { en: "Store net sales", ar: "صافي مبيعات المتجر" },
+  store_orders: { en: "Orders", ar: "الطلبات" },
+  store_aov: { en: "Average order value", ar: "متوسط قيمة الطلب" },
+  overall_roas: { en: "Overall return on ad spend", ar: "العائد الإجمالي على الإنفاق الإعلاني" },
 };
 
 const SOURCE_LABELS: Record<string, { en: string; ar: string }> = {
@@ -106,6 +123,8 @@ export function metricLabel(metric: MetricId, lang: "en" | "ar", valueSources?: 
 
 export const SCOPE_LABELS: Record<string, { en: string; ar: string }> = {
   total: { en: "All channels", ar: "جميع القنوات" },
+  store: { en: "Store", ar: "المتجر" },
+  zid: { en: "Zid", ar: "زد" },
   tiktok: { en: "TikTok", ar: "تيك توك" },
   snapchat: { en: "Snapchat", ar: "سناب شات" },
   meta: { en: "Meta", ar: "ميتا" },
@@ -247,4 +266,52 @@ function displayRatio(v: FigureValue & { kind: "ratio" }, digits: Digits): { en:
   if (v.unit === "multiple") return { en: formatDecimal(v.display, "en", digits), ar: formatDecimal(v.display, "ar", digits) };
   const minor = BigInt(v.display);
   return { en: formatMoney(minor, v.currency!, "en", digits), ar: formatMoney(minor, v.currency!, "ar", digits) };
+}
+
+/** What the store sold in a period (sums of `store_sales_daily`, every day of the period present). */
+export interface StoreTotals {
+  currency: string;
+  orders: bigint;
+  netSalesMinor: bigint;
+  storePayloadIds: number[];
+}
+
+/**
+ * Store figures: net sales, orders, average order value (net sales / orders) and overall ROAS = net sales / ALL ad
+ * spend in the period (the report's headline spend figure: total, or the only channel). Overall ROAS needs that spend
+ * in the store's currency (never converted) and cites both the ad payloads and the store payloads.
+ */
+export function buildStoreFigures(s: StoreTotals, adSpend: Figure | undefined, digits: Digits): Figure[] {
+  const base = { scope: "store", rawPayloadIds: [] as number[], storePayloadIds: s.storePayloadIds };
+  const money = (minor: bigint) => ({
+    en: formatMoney(minor, s.currency, "en", digits), ar: formatMoney(minor, s.currency, "ar", digits),
+  });
+  const figures: Figure[] = [
+    { ...base, id: "store.store_net_sales", metric: "store_net_sales", status: "value",
+      value: { kind: "money", minor: String(s.netSalesMinor), currency: s.currency }, display: money(s.netSalesMinor) },
+    { ...base, id: "store.store_orders", metric: "store_orders", status: "value", value: { kind: "count", value: String(s.orders) },
+      display: { en: formatDecimal(String(s.orders), "en", digits), ar: formatDecimal(String(s.orders), "ar", digits) } },
+  ];
+  if (s.orders === 0n) {
+    figures.push({ ...base, id: "store.store_aov", metric: "store_aov", status: "not_applicable", reason: "No orders" });
+  } else {
+    const v = { kind: "ratio", numerator: String(s.netSalesMinor), denominator: String(s.orders), unit: "money_minor", currency: s.currency,
+      display: roundRatio(s.netSalesMinor, s.orders, 0) } as const;
+    figures.push({ ...base, id: "store.store_aov", metric: "store_aov", status: "value", value: v, display: displayRatio(v, digits) });
+  }
+  const roas = { ...base, id: "store.overall_roas", metric: "overall_roas" as const };
+  const sv = adSpend?.status === "value" && adSpend.value?.kind === "money" ? adSpend.value : null;
+  if (!sv) {
+    figures.push({ ...roas, status: adSpend?.status === "not_applicable" ? "not_applicable" : "not_provided",
+      reason: adSpend?.reason ?? "No ad spend figure", rawPayloadIds: adSpend?.rawPayloadIds ?? [] });
+  } else if (sv.currency !== s.currency) {
+    figures.push({ ...roas, status: "not_applicable", reason: "Store and ads use different currencies", rawPayloadIds: adSpend!.rawPayloadIds });
+  } else if (BigInt(sv.minor) === 0n) {
+    figures.push({ ...roas, status: "not_applicable", reason: "No spend", rawPayloadIds: adSpend!.rawPayloadIds });
+  } else {
+    const v = { kind: "ratio", numerator: String(s.netSalesMinor), denominator: sv.minor, unit: "multiple",
+      display: roundRatio(s.netSalesMinor, BigInt(sv.minor), 2) } as const;
+    figures.push({ ...roas, status: "value", value: v, display: displayRatio(v, digits), rawPayloadIds: adSpend!.rawPayloadIds });
+  }
+  return figures;
 }

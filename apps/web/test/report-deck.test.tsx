@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { type ChannelTotals, buildReport } from "@glio/reports";
+import { type ChannelTotals, buildReport, buildStoreFigures, headlineSpend } from "@glio/reports";
 import { ReportDeck, deckPeriod } from "@/components/ReportDeck";
 import { dict } from "@/lib/i18n";
 
@@ -43,6 +43,13 @@ const prevCampaigns = CAMPS.map((c) => ({
     channels: [{ ...c.totals, spendMinor: (c.totals.spendMinor as bigint) * 9n / 10n, purchaseValueMinor: (c.totals.purchaseValueMinor as bigint) * 8n / 10n }],
   }).figures,
 }));
+// Store sales (ADR-053): a synthetic Zid store; overall ROAS divides by the report's total ad spend.
+const storeBlock = {
+  platform: "zid", name: "Test Store A1", cancelledOrders: 37, partialRefunds: 2,
+  figures: buildStoreFigures({ currency: "SAR", orders: 4836n, netSalesMinor: 57_602_000n, storePayloadIds: [9] }, headlineSpend(report.figures), "latn"),
+};
+const prevStoreFigures = (spend: ReturnType<typeof headlineSpend>) =>
+  buildStoreFigures({ currency: "SAR", orders: 4100n, netSalesMinor: 48_000_000n, storePayloadIds: [8] }, spend, "latn");
 const commentary = {
   en: "TikTok carried the month: most of the spend returned 12.39x in purchases. Snapchat stayed above break-even at 7.16x.",
   ar: "تيك توك قاد الشهر: أغلب الإنفاق أعاد 12.39x مشتريات. وبقي سناب شات فوق نقطة التعادل عند 7.16x.",
@@ -115,12 +122,35 @@ describe("report deck", () => {
     expect(single).not.toContain("Top Campaigns");
   });
 
+  it("shows store sales after The Results with overall ROAS over all ad spend, or says how many store days are missing", () => {
+    const prev = buildReport({ period: { from: "2026-10-02", to: "2026-10-31" }, channels: [tiktok, snap], total, digits: "latn" });
+    const html = renderToStaticMarkup(
+      <ReportDeck report={{ ...report, store: storeBlock, comparison: { period: prev.period, figures: prev.figures, store: prevStoreFigures(headlineSpend(prev.figures)) } }}
+        commentary={commentary} clientName="Test Client A1" lang="en" t={dict.en} figureHref={(id) => `/src/${id}`} />,
+    );
+    expect(html.match(/class="deck-slide/g)).toHaveLength(7);
+    expect(html.indexOf("Store Sales")).toBeLessThan(html.indexOf("By Channel"));
+    expect(html).toContain('href="/src/store.overall_roas"');
+    expect(html).toContain("16.70×"); // 576,020 / 34,486
+    expect(html).toContain("SAR 34,486.00)"); // the spend it divides by, in the note
+    expect(html).toContain("20.0%"); // net sales 480,000 → 576,020
+    expect(html).toContain("Cancelled orders (37) are left out.");
+    expect(html).toContain("3 / 7"); // store slide; By Channel moves to 4
+    expect(html).toContain("4 / 7");
+
+    const missing = renderToStaticMarkup(
+      <ReportDeck report={{ ...report, storeMissing: { daysWithData: 12, periodDays: 30 } }} commentary={commentary} clientName="Test Client A1" lang="en" t={dict.en} />,
+    );
+    expect(missing).toContain("Store sales not included: GLIO has 12 of the period");
+    expect(missing).not.toContain("Store Sales");
+  });
+
   it("preview (local only)", () => {
     if (!process.env.PREVIEW_OUT) return;
     const css = readFileSync(join(import.meta.dirname, "../app/globals.css"), "utf8");
     for (const lang of ["en", "ar"] as const) {
       const body = renderToStaticMarkup(
-        <ReportDeck report={{ ...report, campaigns, comparison: { campaigns: prevCampaigns, period: { from: "2026-10-02", to: "2026-10-31" }, figures: buildReport({
+        <ReportDeck report={{ ...report, campaigns, store: storeBlock, comparison: { store: prevStoreFigures(headlineSpend(report.figures)), campaigns: prevCampaigns, period: { from: "2026-10-02", to: "2026-10-31" }, figures: buildReport({
           period: { from: "2026-10-02", to: "2026-10-31" },
           channels: [ch("tiktok", 2_400_000n, 30_000_000n, 2500n, 80_000n, 2_100_000n), ch("snapchat", 500_000n, 3_000_000n, 280n, 9_000n, 650_000n)],
           total: ch("total", 2_900_000n, 33_000_000n, 2780n, 89_000n, 2_750_000n), digits: "latn",

@@ -587,6 +587,9 @@ a.deck-kpi:hover { border-color: rgba(150,200,255,.55); background: rgba(255,255
 .deck-table .n { text-align: end; font-weight: 600; font-variant-numeric: tabular-nums; }
 .deck-table a { color: inherit; text-decoration: none; }
 .deck-table a:hover { text-decoration: underline; }
+/* Store sales: four tiles in two columns, then how overall ROAS is worked out. */
+.deck-grid.two { grid-template-columns: repeat(2, 1fr); max-width: calc(1000 * var(--u)); }
+.deck-store-note { margin: calc(26 * var(--u)) 0 0; max-width: calc(1000 * var(--u)); font-size: calc(16 * var(--u)); line-height: 1.55; opacity: .8; }
 /* Top campaigns: up to 8 rows, each cell two lines (value + change), so tighter than the channel table. */
 .deck-campaigns { margin-top: calc(24 * var(--u)); font-size: calc(17 * var(--u)); line-height: 1.15; table-layout: fixed; }
 .deck-campaigns th, .deck-campaigns td { padding-block: calc(8 * var(--u)); vertical-align: top; }

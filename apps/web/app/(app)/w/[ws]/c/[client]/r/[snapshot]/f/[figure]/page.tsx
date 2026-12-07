@@ -22,7 +22,7 @@ export default async function FigurePage({
   const report = s.report as ReportModel;
   // A channel figure, or one of the report's top campaigns (ADR-052).
   const campaign = report.campaigns?.top.find((c) => c.figures.some((x) => x.id === figureId));
-  const f = (campaign?.figures ?? report.figures).find((x) => x.id === figureId);
+  const f = (campaign?.figures ?? (figureId.startsWith("store.") ? report.store?.figures : report.figures))?.find((x) => x.id === figureId);
   if (!f) notFound();
   // Opening a figure's source shows raw platform data: recorded like any read of client data.
   await supabase.from("audit_log").insert({
@@ -30,11 +30,17 @@ export default async function FigurePage({
     entity_type: "report_snapshot", entity_id: snapshot, metadata: { client_id: client, figure: figureId },
   });
 
-  const { data: raws } = await supabase
-    .from("raw_platform_payloads")
-    .select("id, platform, endpoint, request_params, payload, payload_sha256, fetched_at")
-    .in("id", f.rawPayloadIds)
-    .order("id");
+  const [{ data: adRaws }, { data: storeRaws }] = await Promise.all([
+    supabase.from("raw_platform_payloads")
+      .select("id, platform, endpoint, request_params, payload, payload_sha256, fetched_at")
+      .in("id", f.rawPayloadIds).order("id"),
+    // Store figures (ADR-053) also cite the store's archived order lists (redacted: no customer data).
+    f.storePayloadIds?.length
+      ? supabase.from("store_payloads").select("id, platform, endpoint, request_params, payload, payload_sha256, fetched_at")
+          .in("id", f.storePayloadIds).order("id")
+      : Promise.resolve({ data: [] as never[] }),
+  ]);
+  const raws = [...(adRaws ?? []).map((r) => ({ ...r, key: `ad-${r.id}` })), ...(storeRaws ?? []).map((r) => ({ ...r, key: `store-${r.id}` }))];
 
   const scopeLabel = campaign
     ? `${SCOPE_LABELS[campaign.platform]?.[lang] ?? campaign.platform} · ${campaign.name ?? t.deckUnnamedCampaign.replace("{id}", campaign.scope.split(":").slice(2).join(":"))}`
@@ -55,13 +61,13 @@ export default async function FigurePage({
           <dt>{t.exactValue}</dt>
           <dd><code className="num">{JSON.stringify(f.value ?? { status: f.status, reason: f.reason })}</code></dd>
           <dt>{t.computedFrom}</dt>
-          <dd>{t.rawPayloads}: <span className="num">{f.rawPayloadIds.length}</span></dd>
+          <dd>{t.rawPayloads}: <span className="num">{f.rawPayloadIds.length + (f.storePayloadIds?.length ?? 0)}</span></dd>
         </dl>
       </section>
 
       <h2 className="section-title">{t.rawPayloads}</h2>
-      {(raws ?? []).map((r) => (
-        <section key={r.id} className="card stack">
+      {raws.map((r) => (
+        <section key={r.key} className="card stack">
           <dl className="kv">
             <dt>{t.source}</dt>
             <dd><code className="num">{r.platform} {r.endpoint}</code></dd>

@@ -233,6 +233,47 @@ describe("top campaigns (ADR-052)", () => {
   });
 });
 
+describe("store sales (ADR-053)", () => {
+  it("are left out (saying how many days GLIO has) until the store is synced for every day, then stored with overall ROAS", async () => {
+    const [conn] = await exec.query(
+      `insert into store_connections (workspace_id, client_id, platform, external_store_id, name, currency)
+       values ($1, $2, 'zid', 'test-store-1', 'Test Store P1', 'SAR') returning id`, [wsId, clientId]);
+    const [pay] = await exec.query(
+      `insert into store_payloads (workspace_id, client_id, connection_id, platform, endpoint, request_params, payload, payload_sha256)
+       values ($1, $2, $3, 'zid', '/v1/managers/store/orders', '{}', '{"orders": "synthetic"}', $4) returning id`,
+      [wsId, clientId, conn!.id, "a".repeat(64)]);
+    const day = (date: string, orders: number, gross: number, refunded: number, cancelled: number, partial: number) => exec.query(
+      `insert into store_sales_daily (workspace_id, client_id, connection_id, platform, date, currency, orders, gross_sales_minor,
+         cancelled_orders, refunded_orders, refunded_minor, partially_refunded_orders, net_sales_minor, raw_payload_id)
+       values ($1, $2, $3, 'zid', $4, 'SAR', $5, $6, $7, $8, $9, $10, $11, $12)`,
+      [wsId, clientId, conn!.id, date, orders, gross, cancelled, refunded > 0 ? 1 : 0, refunded, partial, gross - refunded, pay!.id]);
+    await day("2026-01-01", 10, 150_000, 0, 1, 0);
+    await day("2026-01-02", 0, 0, 0, 0, 0);
+
+    const a = await createReportSnapshot({ db: exec, model: honestModel }, { clientId, ...PERIOD, createdByLabel: "scheduler" });
+    expect(a.report.store).toBeUndefined();
+    expect(a.report.storeMissing).toEqual({ daysWithData: 2, periodDays: 3 });
+
+    await day("2026-01-03", 5, 80_000, 5_000, 0, 1);
+    const b = await createReportSnapshot({ db: exec, model: honestModel }, { clientId, ...PERIOD, createdByLabel: "scheduler" });
+    expect(b.report.storeMissing).toBeUndefined();
+    const st = b.report.store!;
+    expect([st.platform, st.name, st.cancelledOrders, st.partialRefunds]).toEqual(["zid", "Test Store P1", 1, 1]);
+    const get = (m: string) => st.figures.find((f) => f.metric === m)!;
+    expect(get("store_net_sales").value).toEqual({ kind: "money", minor: "225000", currency: "SAR" }); // 1,500 + 0 + (800 - 50)
+    expect(get("store_orders").value).toEqual({ kind: "count", value: "15" });
+    expect(get("store_aov").display!.en).toContain("150.00");
+    // Overall ROAS = store net sales / ALL ad spend (here TikTok only: SAR 337.89), citing both sources.
+    const roas = get("overall_roas");
+    expect(roas.value).toMatchObject({ numerator: "225000", denominator: "33789", display: "6.66" });
+    expect(roas.storePayloadIds).toEqual([Number(pay!.id)]);
+    expect(roas.rawPayloadIds).toEqual(b.report.figures.find((f) => f.id === "tiktok.spend")!.rawPayloadIds);
+    // The previous period (synced for ads, see ADR-051 above) has no store days: no store comparison.
+    expect(b.report.comparison!.store).toBeUndefined();
+    await verifySnapshot(b.snapshotId);
+  });
+});
+
 describe("snapshots are permanent", () => {
   it("cannot be edited or deleted, by anyone", async () => {
     for (const t of ["report_snapshots", "ai_commentary"]) {

@@ -13,6 +13,7 @@ import { isolateNumbers } from "./ReportView";
 const HEADLINE: MetricId[] = ["spend", "purchase_value", "roas", "conversions", "cpa", "clicks"];
 const SECONDARY: MetricId[] = ["impressions", "ctr", "cpc"];
 const TABLE: MetricId[] = ["spend", "purchase_value", "roas", "conversions", "cpa"];
+const STORE: MetricId[] = ["store_net_sales", "overall_roas", "store_orders", "store_aov"];
 
 export interface ReportDeckProps {
   report: ReportModel;
@@ -48,15 +49,19 @@ export function ReportDeck({ report, commentary, clientName, lang, t, figureHref
   const multi = channels.length > 1;
   // Top campaigns (ADR-052): a slide when at least two campaigns spent (one campaign would repeat The Results).
   const camps = report.campaigns && report.campaigns.count >= 2 ? report.campaigns : null;
-  const total = 2 + (multi ? 1 + channels.length : 0) + (camps ? 1 : 0) + 1;
+  // Store sales (ADR-053): a slide right after The Results; `so` shifts the later page numbers.
+  const store = report.store ?? null;
+  const so = store ? 1 : 0;
+  const total = 2 + so + (multi ? 1 + channels.length : 0) + (camps ? 1 : 0) + 1;
   // Previous period (stored with the report since 2026-12-06, ADR-051); the change is computed exactly from both figures.
   const prev = report.comparison;
-  const prevFig = (scope: string, m: MetricId) => prev?.figures.find((f) => f.scope === scope && f.metric === m);
+  const prevFig = (scope: string, m: MetricId) => (scope === "store" ? prev?.store : prev?.figures)?.find((f) => f.scope === scope && f.metric === m);
+  const isRoas = (m: MetricId) => m === "roas" || m === "overall_roas";
   const vsPrev = prev ? ` · ${t.deckVs.replace("{period}", deckPeriod(prev.period.from, prev.period.to, lang))}` : "";
   const prevCampaign = (scope: string) => prev?.campaigns?.find((c) => c.scope === scope);
 
   // A figure's own display text; return on ad spend gets its "×" (the value itself is unchanged).
-  const value = (f: Figure | undefined) => (f && f.status === "value" && f.display ? `${f.display[lang]}${f.metric === "roas" ? "×" : ""}` : null);
+  const value = (f: Figure | undefined) => (f && f.status === "value" && f.display ? `${f.display[lang]}${isRoas(f.metric) ? "×" : ""}` : null);
   const Tile = ({ f, m, small, scope }: { f: Figure | undefined; m: MetricId; small?: boolean; scope: string }) => {
     const label = metricLabel(m, lang, report.valueSources);
     const v = value(f);
@@ -64,7 +69,7 @@ export function ReportDeck({ report, commentary, clientName, lang, t, figureHref
     const body = (
       <>
         <span className="deck-kpi-label">{label}</span>
-        <span className={v ? "deck-kpi-value num" : "deck-kpi-value deck-missing"} dir={v && m === "roas" ? "ltr" : undefined}>
+        <span className={v ? "deck-kpi-value num" : "deck-kpi-value deck-missing"} dir={v && isRoas(m) ? "ltr" : undefined}>
           {v ?? (f?.status === "not_applicable" ? t.notApplicable : t.notProvided)}
         </span>
         {d && (
@@ -109,6 +114,11 @@ export function ReportDeck({ report, commentary, clientName, lang, t, figureHref
           <h2 id="deck-results" className="deck-title">{t.deckResults}</h2>
           <p className="deck-kicker">{scopeName(headScope)} · {period}{vsPrev}</p>
           {report.comparisonMissing === "not_synced" && <p className="deck-note">{t.deckNoComparison}</p>}
+          {report.storeMissing && (
+            <p className="deck-note">
+              {t.deckStoreMissing.replace("{days}", String(report.storeMissing.daysWithData)).replace("{total}", String(report.storeMissing.periodDays))}
+            </p>
+          )}
           <div className="deck-grid">
             {HEADLINE.map((m) => <Tile key={m} f={fig(headScope, m)} m={m} scope={headScope} />)}
           </div>
@@ -118,6 +128,24 @@ export function ReportDeck({ report, commentary, clientName, lang, t, figureHref
           <Foot note={reconNote} page={2} />
         </div>
       </section>
+
+      {store && (
+        <section className="deck-slide" aria-labelledby="deck-store">
+          <div className="deck-inner">
+            <h2 id="deck-store" className="deck-title">{t.deckStore}</h2>
+            <p className="deck-kicker">{scopeName(store.platform)}{store.name ? <> · <bdi>{store.name}</bdi></> : null} · {period}{vsPrev}</p>
+            <div className="deck-grid two">
+              {STORE.map((m) => <Tile key={m} f={store.figures.find((f) => f.metric === m)} m={m} scope="store" />)}
+            </div>
+            <p className="deck-store-note">
+              {t.deckStoreRoasNote.replace("{spend}", value(fig(headScope, "spend")) ?? "—")}
+              {store.cancelledOrders > 0 && <> {t.deckStoreCancelled.replace("{n}", String(store.cancelledOrders))}</>}
+              {store.partialRefunds > 0 && <> {t.deckStorePartial.replace("{n}", String(store.partialRefunds))}</>}
+            </p>
+            <Foot note={t.deckStoreFoot} page={3} />
+          </div>
+        </section>
+      )}
 
       {multi && (
         <section className="deck-slide" aria-labelledby="deck-channels">
@@ -150,7 +178,7 @@ export function ReportDeck({ report, commentary, clientName, lang, t, figureHref
                 ))}
               </tbody>
             </table>
-            <Foot note={reconNote} page={3} />
+            <Foot note={reconNote} page={3 + so} />
           </div>
         </section>
       )}
@@ -166,7 +194,7 @@ export function ReportDeck({ report, commentary, clientName, lang, t, figureHref
             <div className="deck-grid small">
               {SECONDARY.map((m) => <Tile key={m} f={fig(s, m)} m={m} scope={s} small />)}
             </div>
-            <Foot note={report.channels.find((c) => c.scope === s)?.reconciliation === "ok" ? t.reconOk : reconNote} page={4 + i} />
+            <Foot note={report.channels.find((c) => c.scope === s)?.reconciliation === "ok" ? t.reconOk : reconNote} page={4 + so + i} />
           </div>
         </section>
       ))}

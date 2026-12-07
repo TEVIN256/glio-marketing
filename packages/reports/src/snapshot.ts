@@ -1,7 +1,7 @@
 import { assertIsoDate, sha256OfJson, addDays, daysInclusive, todayIn } from "@glio/core";
 import { type SqlExecutor, clientValueSources } from "@glio/sync";
 import { type CommentaryModel, type CommentaryResult, generateCommentary } from "./commentary.ts";
-import { type ChannelTotals, type ReportModel, buildReport } from "./figures.ts";
+import { type ChannelTotals, type Figure, type ReportModel, type StoreTotals, buildReport, buildStoreFigures } from "./figures.ts";
 import type { Digits } from "./format.ts";
 
 type Sum = bigint | null | "partial";
@@ -99,6 +99,42 @@ export async function topCampaigns(
     count: all.length,
     top: top.map((c) => ({ scope: c.totals.scope, platform: c.platform, name: c.name, figures: figures.filter((f) => f.scope === c.totals.scope) })),
   };
+}
+
+/**
+ * The client's store sales for a period (ADR-053): null without a store; `missing` unless GLIO has the store's
+ * figures for EVERY day of the period in one currency (a partly synced month would understate sales).
+ */
+export async function loadStoreTotals(
+  db: SqlExecutor, clientId: string, period: { from: string; to: string },
+): Promise<null | { platform: string; name: string | null; missing: { daysWithData: number; periodDays: number } }
+  | { platform: string; name: string | null; totals: StoreTotals; cancelledOrders: number; partialRefunds: number }> {
+  const [c] = await db.query("select id, platform, name from public.store_connections where client_id = $1 order by platform limit 1", [clientId]);
+  if (!c) return null;
+  const [s] = await db.query(
+    `select count(*)::int as days, count(distinct currency)::int as currencies, min(currency) as currency,
+            coalesce(sum(orders), 0)::text as orders, coalesce(sum(net_sales_minor), 0)::text as net,
+            coalesce(sum(cancelled_orders), 0)::int as cancelled, coalesce(sum(partially_refunded_orders), 0)::int as partial,
+            coalesce(array_agg(distinct raw_payload_id order by raw_payload_id), '{}') as raw_ids
+     from public.store_sales_daily where connection_id = $1 and date between $2 and $3`,
+    [c.id, period.from, period.to],
+  );
+  const periodDays = daysInclusive(period.from, period.to);
+  const head = { platform: c.platform as string, name: (c.name as string | null) ?? null };
+  if (s!.days < periodDays || s!.currencies !== 1) return { ...head, missing: { daysWithData: s!.days, periodDays } };
+  return {
+    ...head,
+    totals: { currency: s!.currency, orders: BigInt(s!.orders), netSalesMinor: BigInt(s!.net), storePayloadIds: (s!.raw_ids as Array<string | number>).map(Number) },
+    cancelledOrders: s!.cancelled, partialRefunds: s!.partial,
+  };
+}
+
+/** The ad spend a report's overall ROAS divides by: all channels (the total), or the only channel. */
+export function headlineSpend(figures: Figure[]): Figure | undefined {
+  const total = figures.find((f) => f.scope === "total" && f.metric === "spend");
+  if (total) return total;
+  const spends = figures.filter((f) => f.metric === "spend");
+  return spends.length === 1 ? spends[0] : undefined;
 }
 
 /** Load per-channel totals for a client and period, with the raw payloads behind them. */
@@ -244,6 +280,16 @@ export async function createReportSnapshot(deps: SnapshotDeps, args: SnapshotArg
   const campaigns = await topCampaigns(deps.db, args.clientId, period, digits);
   const previous = previousPeriodOf(period);
   let report: ReportModel = campaigns ? { ...current, campaigns } : current;
+  // Store sales (ADR-053), also stored after the commentary, which doesn't use them.
+  const store = await loadStoreTotals(deps.db, args.clientId, period);
+  if (store && "totals" in store) {
+    report = { ...report, store: {
+      platform: store.platform, name: store.name, cancelledOrders: store.cancelledOrders, partialRefunds: store.partialRefunds,
+      figures: buildStoreFigures(store.totals, headlineSpend(current.figures), digits),
+    } };
+  } else if (store) {
+    report = { ...report, storeMissing: store.missing };
+  }
   if (await previousPeriodSynced(deps.db, args.clientId, previous)) {
     const prevFigures = buildReport({ ...(await loadChannelTotals(deps.db, args.clientId, previous)), period: previous, digits }).figures;
     // The same campaigns in the previous period (a campaign that didn't run then has no figures, so no change is shown).
@@ -253,10 +299,13 @@ export async function createReportSnapshot(deps: SnapshotDeps, args: SnapshotArg
           channels: (await loadCampaignTotals(deps.db, args.clientId, previous, campaigns.top.map((c) => c.scope))).map((c) => c.totals),
         }).figures
       : [];
+    // The store in the previous period: only when it was synced for all of that period too.
+    const prevStore = report.store ? await loadStoreTotals(deps.db, args.clientId, previous) : null;
     report = {
       ...report,
       comparison: {
         period: previous, figures: prevFigures,
+        ...(prevStore && "totals" in prevStore ? { store: buildStoreFigures(prevStore.totals, headlineSpend(prevFigures), digits) } : {}),
         ...(campaigns ? { campaigns: campaigns.top.map((c) => ({ scope: c.scope, figures: prevCampaigns.filter((f) => f.scope === c.scope) })) } : {}),
       },
     };

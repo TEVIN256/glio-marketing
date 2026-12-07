@@ -346,3 +346,9 @@ Safety limits, cooldowns, expiry and approval are unchanged. These suggestions c
 **Context.** The store card's overall ROAS (ADR-039) divided store net sales by TikTok spend only: it predates Snapchat, and with Snapchat live it overstated the return. Reports divide by all ad spend (ADR-053).
 **Decision.** `loadStoreView` now sums every channel's campaign spend on the days that have store figures (`adSpendMinor`), in the store's currency only; any other currency or a day with unknown spend gives no overall ROAS rather than a wrong one. The tracking check still compares TikTok's reported website purchase value with store gross and is gated on TikTok spend (`tiktokSpendMinor`), since it tests TikTok's pixel. The card's fine print says "ad spend on all channels".
 **Consequence.** The card and the report use the same formula. They can still differ in coverage: the card uses the days of the chosen period that have store figures; a report includes store sales only when every day is synced.
+
+## ADR-056 Store sales and top campaigns in report emails
+
+**Context.** Reports gained store sales (ADR-053) and top campaigns (ADR-052); the scheduled email still listed channel figures only.
+**Decision.** `renderReportEmail` adds, after the channel figures and only from the stored snapshot: a "Store sales · <platform>" table (net sales, overall return on ad spend, orders, average order value) with the formula line, or the "not included: GLIO has N of M days" note when `storeMissing`; and, when at least two campaigns spent, "Top campaigns by spend" (name, channel, spend, return on ad spend; "Top N of M" when there were more). Campaign names are HTML-escaped and direction-isolated; nothing is computed. Both are in the plain-text version too. The share link still opens the full slides.
+**Consequence.** Emails of reports made before 2026-12-07 are unchanged (they have neither field).

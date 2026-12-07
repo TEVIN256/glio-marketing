@@ -1,4 +1,4 @@
-import { METRIC_ORDER, type ReportModel, SCOPE_LABELS, metricLabel } from "./figures.ts";
+import { type Figure, METRIC_ORDER, type MetricId, type ReportModel, SCOPE_LABELS, metricLabel } from "./figures.ts";
 
 /**
  * The report email: built ONLY from a stored report snapshot (the same figures
@@ -53,6 +53,13 @@ const T = {
     questions: "للاستفسار راسلنا على",
     subject: (client: string, from: string, to: string) => `تقرير أداء ${client}: ${from} إلى ${to}`,
     range: (from: string, to: string) => `من ${from} إلى ${to}`,
+    store: "مبيعات المتجر",
+    storeNote: "العائد الإجمالي = صافي مبيعات المتجر ÷ كل الإنفاق الإعلاني، فلا يعتمد على ما تنسبه المنصات لنفسها.",
+    storeMissing: (d: number, n: number) => `مبيعات المتجر غير مضمّنة: لدى GLIO ${d} من ${n} يوماً من المتجر لهذه الفترة.`,
+    campaigns: "أعلى الحملات إنفاقاً",
+    campaign: "الحملة",
+    unnamed: (id: string) => `حملة ${id}`,
+    topOf: (n: number, count: number) => `أعلى ${n} من ${count} حملة أنفقت في الفترة.`,
   },
   en: {
     title: "Ad performance report",
@@ -75,6 +82,13 @@ const T = {
     questions: "Questions? Write to",
     subject: (client: string, from: string, to: string) => `${client} performance report: ${from} to ${to}`,
     range: (from: string, to: string) => `${from} to ${to}`,
+    store: "Store sales",
+    storeNote: "Overall return on ad spend = store net sales ÷ all ad spend, so it doesn't depend on what the platforms credit to themselves.",
+    storeMissing: (d: number, n: number) => `Store sales not included: GLIO has ${d} of the period's ${n} days from the store.`,
+    campaigns: "Top campaigns by spend",
+    campaign: "Campaign",
+    unnamed: (id: string) => `Campaign ${id}`,
+    topOf: (n: number, count: number) => `Top ${n} of ${count} campaigns that spent in the period.`,
   },
 } as const;
 
@@ -137,6 +151,56 @@ export function renderReportEmail(input: ReportEmailInput): RenderedEmail {
   if (scopes.length === 0) {
     sections = `<p style="color:#56606b">${escapeHtml(t.noData)}</p>`;
     textLines.push(t.noData, "");
+  }
+
+  // Store sales (ADR-053/056): the stored store figures, or why there are none.
+  const valueText = (f: Figure | undefined) =>
+    !f ? "—" : f.status === "value" && f.display ? f.display[lang] : f.status === "not_applicable" ? t.notApplicable : t.notProvided;
+  const cell = "padding:8px 0;border-bottom:1px solid #e6e9ee";
+  const end = lang === "ar" ? "left" : "right";
+  const valueCell = (f: Figure | undefined) => f?.status === "value"
+    ? `<strong dir="ltr" style="unicode-bidi:isolate">${escapeHtml(valueText(f))}</strong>`
+    : `<span style="color:#56606b">${escapeHtml(valueText(f))}</span>`;
+  if (report.store) {
+    const order: MetricId[] = ["store_net_sales", "overall_roas", "store_orders", "store_aov"];
+    const storeName = SCOPE_LABELS[report.store.platform]?.[lang] ?? report.store.platform;
+    textLines.push(`${t.store} (${storeName})`);
+    const rows = order.map((m) => {
+      const f = report.store!.figures.find((x) => x.metric === m);
+      textLines.push(`${metricLabel(m, lang)}: ${valueText(f)}`);
+      return `<tr><td style="${cell};color:#56606b">${escapeHtml(metricLabel(m, lang))}</td><td style="${cell};text-align:${end}">${valueCell(f)}</td></tr>`;
+    }).join("");
+    textLines.push(t.storeNote, "");
+    sections += `<h3 style="margin:24px 0 4px;font-size:16px">${escapeHtml(t.store)} · ${escapeHtml(storeName)}</h3>`
+      + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:8px">${rows}</table>`
+      + `<p style="margin:8px 0 0;font-size:12px;color:#56606b">${isolate(t.storeNote)}</p>`;
+  } else if (report.storeMissing) {
+    const note = t.storeMissing(report.storeMissing.daysWithData, report.storeMissing.periodDays);
+    textLines.push(note, "");
+    sections += `<p style="margin:20px 0 0;font-size:13px;color:#8a4b00">${isolate(note)}</p>`;
+  }
+  // Top campaigns (ADR-052/056): name, channel, spend and return on ad spend, as on the slide.
+  const camps = report.campaigns && report.campaigns.count >= 2 ? report.campaigns : null;
+  if (camps) {
+    textLines.push(`${t.campaigns}:`);
+    const rows = camps.top.map((c, i) => {
+      const name = c.name ?? t.unnamed(c.scope.split(":").slice(2).join(":"));
+      const ch = SCOPE_LABELS[c.platform]?.[lang] ?? c.platform;
+      const spend = c.figures.find((f) => f.metric === "spend");
+      const roas = c.figures.find((f) => f.metric === "roas");
+      textLines.push(`${i + 1}. ${name} (${ch}): ${metricLabel("spend", lang)} ${valueText(spend)}, ${metricLabel("roas", lang)} ${valueText(roas)}`);
+      return `<tr><td style="${cell}"><span dir="auto" style="unicode-bidi:isolate">${escapeHtml(name)}</span><br><span style="font-size:12px;color:#56606b">${escapeHtml(ch)}</span></td>`
+        + `<td style="${cell};text-align:${end};white-space:nowrap">${valueCell(spend)}</td><td style="${cell};text-align:${end};white-space:nowrap">${valueCell(roas)}</td></tr>`;
+    }).join("");
+    const head = `<tr><th style="${cell};text-align:${align};font-size:12px;color:#56606b;font-weight:600">${escapeHtml(t.campaign)}</th>`
+      + `<th style="${cell};text-align:${end};font-size:12px;color:#56606b;font-weight:600">${escapeHtml(metricLabel("spend", lang))}</th>`
+      + `<th style="${cell};text-align:${end};font-size:12px;color:#56606b;font-weight:600;padding-inline-start:12px">${escapeHtml(metricLabel("roas", lang))}</th></tr>`;
+    const more = camps.count > camps.top.length ? t.topOf(camps.top.length, camps.count) : "";
+    if (more) textLines.push(more);
+    textLines.push("");
+    sections += `<h3 style="margin:24px 0 4px;font-size:16px">${escapeHtml(t.campaigns)}</h3>`
+      + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:8px">${head}${rows}</table>`
+      + (more ? `<p style="margin:8px 0 0;font-size:12px;color:#56606b">${isolate(more)}</p>` : "");
   }
 
   const target = input.shareUrl ?? input.snapshotUrl;

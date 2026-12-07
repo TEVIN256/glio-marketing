@@ -5,7 +5,7 @@ import { type FetchLike, TikTokConnector } from "@glio/connectors";
 import { InMemorySecretStore, type SqlExecutor, reconcile, runSync } from "@glio/sync";
 import { PAGE_1, PAGE_2, tiktokAccountTotals } from "../../connectors/test/fixtures/tiktok-report.ts";
 import {
-  type ChannelTotals, type MailFetch, type MailMessage, type Mailer, MailError, ResendMailer, buildReport, deliverReport,
+  type ChannelTotals, type MailFetch, type MailMessage, type Mailer, MailError, ResendMailer, buildReport, buildStoreFigures, deliverReport,
   hashShareToken, isoWeekday, latestScheduledRun, openShare, createShare, normalizeRecipients, renderReportEmail, runScheduledReports, scheduledRunIfDue,
   findUnsubscribeLink, resubscribe, unsubscribe,
 } from "../src/index.ts";
@@ -61,6 +61,38 @@ describe("renderReportEmail", () => {
     const without = renderReportEmail({ report, commentary, clientName: "Test Client A1", lang: "ar", contactEmail: "info@example.test" });
     expect(without.html).not.toContain("/u/");
     expect(without.html).toContain("لإيقاف هذه الرسائل");
+  });
+
+  it("adds store sales and the top campaigns from the stored report (ADR-056), names escaped", () => {
+    const c = (id: string, spend: bigint): ChannelTotals => ({ ...tiktok, scope: `campaign:tiktok:${id}`, spendMinor: spend, purchaseValueMinor: spend * 9n });
+    const cf = buildReport({ period: report.period, channels: [c("c1", 22_049n), c("c2", 11_740n)], total: null, digits: "latn" }).figures;
+    const withMore = {
+      ...report,
+      campaigns: { count: 5, top: [
+        { scope: "campaign:tiktok:c1", platform: "tiktok", name: "Test <b>Campaign</b> One", figures: cf.filter((f) => f.scope === "campaign:tiktok:c1") },
+        { scope: "campaign:tiktok:c2", platform: "tiktok", name: null, figures: cf.filter((f) => f.scope === "campaign:tiktok:c2") },
+      ] },
+      store: { platform: "zid", name: "Test Store", cancelledOrders: 0, partialRefunds: 0,
+        figures: buildStoreFigures({ currency: "SAR", orders: 15n, netSalesMinor: 225_000n, storePayloadIds: [1] }, report.figures.find((f) => f.metric === "spend"), "latn") },
+    };
+    const en = renderReportEmail({ report: withMore, commentary, clientName: "Test Client A1", lang: "en", contactEmail: "info@example.test" });
+    expect(en.html).toContain("Store sales · Zid");
+    expect(en.html).toContain("SAR 2,250.00");
+    expect(en.html).toContain("6.66"); // overall ROAS 2,250.00 / 337.89
+    expect(en.html).toContain("Test &lt;b&gt;Campaign&lt;/b&gt; One");
+    expect(en.html).not.toContain("<b>Campaign");
+    expect(en.html).toContain("Campaign c2"); // no name synced
+    expect(en.text).toContain("Top 2 of 5 campaigns that spent in the period.");
+    expect(en.html).toContain("campaigns that spent in the period.");
+    expect(en.text).toContain("1. Test <b>Campaign</b> One (TikTok): Spend SAR 220.49, Return on ad spend 9.00");
+    expect(en.text).toContain("Store net sales: SAR 2,250.00");
+    const ar = renderReportEmail({ report: withMore, commentary, clientName: "Test Client A1", lang: "ar", contactEmail: "info@example.test" });
+    expect(ar.html).toContain("مبيعات المتجر · زد");
+    expect(ar.html).toContain("أعلى الحملات إنفاقاً");
+
+    const missing = renderReportEmail({ report: { ...report, storeMissing: { daysWithData: 12, periodDays: 30 } }, commentary, clientName: "Test Client A1", lang: "en", contactEmail: "info@example.test" });
+    expect(missing.text).toContain("Store sales not included: GLIO has 12 of the period's 30 days from the store.");
+    expect(missing.html).not.toContain("Top campaigns"); // older or single-campaign reports: no campaign section
   });
 
   it("isolates numbers inside Arabic text", () => {

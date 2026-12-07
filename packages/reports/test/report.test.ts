@@ -189,8 +189,47 @@ describe("previous period comparison (ADR-051)", () => {
     expect(b.report.comparisonMissing).toBeUndefined();
     expect(b.report.comparison!.period).toEqual({ from: "2025-12-29", to: "2025-12-31" });
     expect(b.report.comparison!.figures).toEqual([]); // no delivery in those 3 days: no figures, so no change is shown
+    // The listed campaigns are looked up in the previous period too; they didn't run then, so they have no figures.
+    expect(b.report.comparison!.campaigns).toEqual([
+      { scope: "campaign:tiktok:test-campaign-001", figures: [] }, { scope: "campaign:tiktok:test-campaign-002", figures: [] },
+    ]);
     // The commentary is still written (and verified) from this period's figures only.
     await verifySnapshot(b.snapshotId);
+  });
+});
+
+describe("top campaigns (ADR-052)", () => {
+  it("lists the campaigns by spend, each figure equal to its own rows in the raw payloads it cites", async () => {
+    const r = await createReportSnapshot({ db: exec, model: honestModel }, { clientId, ...PERIOD, createdByLabel: "scheduler" });
+    const c = r.report.campaigns!;
+    expect(c.count).toBe(2);
+    expect(c.top.map((x) => [x.scope, x.platform, x.name])).toEqual([
+      ["campaign:tiktok:test-campaign-001", "tiktok", "Test Campaign One"], // SAR 220.49
+      ["campaign:tiktok:test-campaign-002", "tiktok", "Test Campaign Two"], // SAR 117.30
+    ]);
+    for (const camp of c.top) {
+      const id = camp.scope.split(":")[2];
+      for (const f of camp.figures.filter((x) => ["spend", "clicks", "conversions"].includes(x.metric))) {
+        expect(f.id).toBe(`${camp.scope}.${f.metric}`);
+        const raws = await exec.query("select payload from raw_platform_payloads where id = any($1::bigint[])", [f.rawPayloadIds]);
+        let total = 0n;
+        for (const raw of raws) for (const item of raw.payload.data.list) {
+          if (item.dimensions.campaign_id !== id) continue;
+          const m = item.metrics;
+          total += f.metric === "spend" ? BigInt(String(m.spend).replace(".", "")) : BigInt(f.metric === "clicks" ? m.clicks : m.conversion);
+        }
+        const v = f.value!;
+        expect({ id: f.id, value: v.kind === "money" ? v.minor : (v as { value: string }).value }).toEqual({ id: f.id, value: total.toString() });
+      }
+    }
+    // Campaign totals add up to the channel figure.
+    const spend = (figs: Figure[]) => BigInt((figs.find((f) => f.metric === "spend")!.value as { minor: string }).minor);
+    expect(c.top.reduce((t, x) => t + spend(x.figures), 0n)).toBe(spend(r.report.figures.filter((f) => f.scope === "tiktok")));
+    // Campaign ROAS is purchase value / spend of that campaign only.
+    const roas = c.top[0]!.figures.find((f) => f.metric === "roas")!.value as { numerator: string; denominator: string };
+    expect([roas.numerator, roas.denominator]).toEqual(["245250", "22049"]);
+    // The stored report is hashed with its campaigns, and the commentary stays verifiable.
+    await verifySnapshot(r.snapshotId);
   });
 });
 

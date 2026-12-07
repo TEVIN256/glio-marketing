@@ -17,6 +17,90 @@ function summed(n: number, nonNull: number, total: string | null, scale = false)
   return BigInt(whole + frac.padEnd(4, "0").slice(0, 4)); // numeric(20,4) sum has at most 4 decimals
 }
 
+/** The sums selected for a group of metric_daily rows (shared by channel and campaign totals). */
+const SUMS_SQL = `count(*)::int as n,
+            count(m.spend_minor)::int as n_spend, sum(m.spend_minor)::text as spend,
+            count(m.impressions)::int as n_impr, sum(m.impressions)::text as impressions,
+            count(m.clicks)::int as n_clicks, sum(m.clicks)::text as clicks,
+            count(m.conversions)::int as n_conv, sum(m.conversions)::text as conversions,
+            count(m.purchase_value_minor)::int as n_value, sum(m.purchase_value_minor)::text as purchase_value,
+            count(m.app_purchase_value_minor)::int as n_app, sum(m.app_purchase_value_minor)::text as app_value,
+            count(m.shop_revenue_minor)::int as n_shop, sum(m.shop_revenue_minor)::text as shop_revenue,
+            array_agg(distinct m.raw_payload_id order by m.raw_payload_id) as raw_ids`;
+
+// `r` is a database row with the columns selected by SUMS_SQL plus platform and currency.
+function totalsFromRow(r: any, scope: string, sources: string[], reconciliation: ChannelTotals["reconciliation"]): ChannelTotals {
+  return {
+    scope,
+    currency: r.currency,
+    rows: r.n,
+    spendMinor: summed(r.n, r.n_spend, r.spend),
+    impressions: summed(r.n, r.n_impr, r.impressions),
+    clicks: summed(r.n, r.n_clicks, r.clicks),
+    conversionsScaled: summed(r.n, r.n_conv, r.conversions, true),
+    // In-app and TikTok Shop values are TikTok metrics: other platforms count their own purchase value only.
+    purchaseValueMinor: combine((r.platform === "tiktok" ? sources : ["website"]).map((s) =>
+      s === "app" ? summed(r.n, r.n_app, r.app_value) : s === "shop" ? summed(r.n, r.n_shop, r.shop_revenue) : summed(r.n, r.n_value, r.purchase_value))),
+    rawPayloadIds: (r.raw_ids as Array<string | number>).map(Number),
+    reconciliation,
+  };
+}
+
+/** How many campaigns a report lists (the slide's table holds this many rows). */
+export const TOP_CAMPAIGNS = 8;
+
+/** A campaign's figure scope: "campaign:<platform>:<platform campaign id>". */
+export const campaignScope = (platform: string, campaignId: string) => `campaign:${platform}:${campaignId}`;
+
+/**
+ * Per-campaign totals for a period, built exactly like the channel totals (same sums, same value sources).
+ * With `only`, just those campaign scopes (used for the previous period of the campaigns a report lists).
+ */
+export async function loadCampaignTotals(
+  db: SqlExecutor,
+  clientId: string,
+  period: { from: string; to: string },
+  only?: string[],
+): Promise<Array<{ totals: ChannelTotals; platform: string; name: string | null }>> {
+  const sources = await clientValueSources(db, clientId);
+  const rows = await db.query(
+    `select m.platform, m.currency, m.entity_id,
+            (array_agg(m.entity_name order by m.date desc) filter (where m.entity_name is not null))[1] as name,
+            ${SUMS_SQL}
+     from public.metric_daily m
+     where m.client_id = $1 and m.level = 'campaign' and m.date between $2 and $3
+       and ($4::text[] is null or 'campaign:' || m.platform || ':' || m.entity_id = any($4::text[]))
+     group by m.platform, m.currency, m.entity_id`,
+    [clientId, period.from, period.to, only ?? null],
+  );
+  return rows.map((r) => ({
+    totals: totalsFromRow(r, campaignScope(r.platform, r.entity_id), sources, "unchecked"),
+    platform: r.platform as string,
+    name: (r.name as string | null) ?? null,
+  }));
+}
+
+/** Highest spend first; a campaign whose spend isn't fully known goes last. Ties: purchase value, then scope. */
+function bySpend(a: ChannelTotals, b: ChannelTotals): number {
+  const key = (v: ChannelTotals["spendMinor"] | undefined) => (typeof v === "bigint" ? v : -1n);
+  const d = key(b.spendMinor) - key(a.spendMinor) || key(b.purchaseValueMinor) - key(a.purchaseValueMinor);
+  return d > 0n ? 1 : d < 0n ? -1 : a.scope < b.scope ? -1 : 1;
+}
+
+/** The campaigns that spent in the period, top `TOP_CAMPAIGNS` by spend, as report figures. */
+export async function topCampaigns(
+  db: SqlExecutor, clientId: string, period: { from: string; to: string }, digits: Digits,
+): Promise<NonNullable<ReportModel["campaigns"]> | null> {
+  const all = (await loadCampaignTotals(db, clientId, period)).filter((c) => c.totals.spendMinor !== 0n);
+  if (all.length === 0) return null;
+  const top = all.sort((a, b) => bySpend(a.totals, b.totals)).slice(0, TOP_CAMPAIGNS);
+  const figures = buildReport({ period, channels: top.map((c) => c.totals), total: null, digits }).figures;
+  return {
+    count: all.length,
+    top: top.map((c) => ({ scope: c.totals.scope, platform: c.platform, name: c.name, figures: figures.filter((f) => f.scope === c.totals.scope) })),
+  };
+}
+
 /** Load per-channel totals for a client and period, with the raw payloads behind them. */
 export async function loadChannelTotals(
   db: SqlExecutor,
@@ -25,15 +109,7 @@ export async function loadChannelTotals(
 ): Promise<{ channels: ChannelTotals[]; total: ChannelTotals | null; valueSources: string[] }> {
   const sources = await clientValueSources(db, clientId);
   const rows = await db.query(
-    `select m.platform, m.currency, count(*)::int as n,
-            count(m.spend_minor)::int as n_spend, sum(m.spend_minor)::text as spend,
-            count(m.impressions)::int as n_impr, sum(m.impressions)::text as impressions,
-            count(m.clicks)::int as n_clicks, sum(m.clicks)::text as clicks,
-            count(m.conversions)::int as n_conv, sum(m.conversions)::text as conversions,
-            count(m.purchase_value_minor)::int as n_value, sum(m.purchase_value_minor)::text as purchase_value,
-            count(m.app_purchase_value_minor)::int as n_app, sum(m.app_purchase_value_minor)::text as app_value,
-            count(m.shop_revenue_minor)::int as n_shop, sum(m.shop_revenue_minor)::text as shop_revenue,
-            array_agg(distinct m.raw_payload_id order by m.raw_payload_id) as raw_ids
+    `select m.platform, m.currency, ${SUMS_SQL}
      from public.metric_daily m
      where m.client_id = $1 and m.level = 'campaign' and m.date between $2 and $3
      group by m.platform, m.currency
@@ -55,20 +131,8 @@ export async function loadChannelTotals(
   const platformsWithManyCurrencies = new Set(
     rows.map((r) => r.platform).filter((p, i, all) => all.indexOf(p) !== i),
   );
-  const channels: ChannelTotals[] = rows.map((r) => ({
-    scope: platformsWithManyCurrencies.has(r.platform) ? `${r.platform}_${r.currency}` : r.platform,
-    currency: r.currency,
-    rows: r.n,
-    spendMinor: summed(r.n, r.n_spend, r.spend),
-    impressions: summed(r.n, r.n_impr, r.impressions),
-    clicks: summed(r.n, r.n_clicks, r.clicks),
-    conversionsScaled: summed(r.n, r.n_conv, r.conversions, true),
-    // In-app and TikTok Shop values are TikTok metrics: other platforms count their own purchase value only.
-    purchaseValueMinor: combine((r.platform === "tiktok" ? sources : ["website" as const]).map((s) =>
-      s === "app" ? summed(r.n, r.n_app, r.app_value) : s === "shop" ? summed(r.n, r.n_shop, r.shop_revenue) : summed(r.n, r.n_value, r.purchase_value))),
-    rawPayloadIds: (r.raw_ids as Array<string | number>).map(Number),
-    reconciliation: reconFor(r.platform),
-  }));
+  const channels: ChannelTotals[] = rows.map((r) =>
+    totalsFromRow(r, platformsWithManyCurrencies.has(r.platform) ? `${r.platform}_${r.currency}` : r.platform, sources, reconFor(r.platform)));
 
   if (channels.length <= 1) return { channels, total: null, valueSources: sources };
   const currencies = new Set(channels.map((c) => c.currency));
@@ -175,10 +239,30 @@ export async function createReportSnapshot(deps: SnapshotDeps, args: SnapshotArg
   const current = buildReport({ period, channels, total, valueSources, digits: args.digits ?? "latn" });
   // The commentary is written from this period's figures only (unchanged input and validation).
   const commentary = await generateCommentary(deps.model, current);
+  // Top campaigns (ADR-052): stored next to the channel figures, after the commentary, which they don't feed.
+  const digits = args.digits ?? "latn";
+  const campaigns = await topCampaigns(deps.db, args.clientId, period, digits);
   const previous = previousPeriodOf(period);
-  const report: ReportModel = (await previousPeriodSynced(deps.db, args.clientId, previous))
-    ? { ...current, comparison: { period: previous, figures: buildReport({ ...(await loadChannelTotals(deps.db, args.clientId, previous)), period: previous, digits: args.digits ?? "latn" }).figures } }
-    : { ...current, comparisonMissing: "not_synced" };
+  let report: ReportModel = campaigns ? { ...current, campaigns } : current;
+  if (await previousPeriodSynced(deps.db, args.clientId, previous)) {
+    const prevFigures = buildReport({ ...(await loadChannelTotals(deps.db, args.clientId, previous)), period: previous, digits }).figures;
+    // The same campaigns in the previous period (a campaign that didn't run then has no figures, so no change is shown).
+    const prevCampaigns = campaigns
+      ? buildReport({
+          period: previous, total: null, digits,
+          channels: (await loadCampaignTotals(deps.db, args.clientId, previous, campaigns.top.map((c) => c.scope))).map((c) => c.totals),
+        }).figures
+      : [];
+    report = {
+      ...report,
+      comparison: {
+        period: previous, figures: prevFigures,
+        ...(campaigns ? { campaigns: campaigns.top.map((c) => ({ scope: c.scope, figures: prevCampaigns.filter((f) => f.scope === c.scope) })) } : {}),
+      },
+    };
+  } else {
+    report = { ...report, comparisonMissing: "not_synced" };
+  }
   const reportSha256 = sha256OfJson(report);
 
   const ids = await deps.db.transaction(async (q) => {

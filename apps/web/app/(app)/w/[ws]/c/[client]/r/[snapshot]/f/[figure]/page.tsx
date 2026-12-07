@@ -19,7 +19,10 @@ export default async function FigurePage({
 
   const { data: s } = await supabase.from("report_snapshots").select("id, report").eq("id", snapshot).eq("client_id", client).maybeSingle();
   if (!s) notFound();
-  const f = (s.report as ReportModel).figures.find((x) => x.id === figureId);
+  const report = s.report as ReportModel;
+  // A channel figure, or one of the report's top campaigns (ADR-052).
+  const campaign = report.campaigns?.top.find((c) => c.figures.some((x) => x.id === figureId));
+  const f = (campaign?.figures ?? report.figures).find((x) => x.id === figureId);
   if (!f) notFound();
   // Opening a figure's source shows raw platform data: recorded like any read of client data.
   await supabase.from("audit_log").insert({
@@ -33,7 +36,10 @@ export default async function FigurePage({
     .in("id", f.rawPayloadIds)
     .order("id");
 
-  const label = `${SCOPE_LABELS[f.scope]?.[lang] ?? f.scope}: ${METRIC_LABELS[f.metric][lang]}`;
+  const scopeLabel = campaign
+    ? `${SCOPE_LABELS[campaign.platform]?.[lang] ?? campaign.platform} · ${campaign.name ?? t.deckUnnamedCampaign.replace("{id}", campaign.scope.split(":").slice(2).join(":"))}`
+    : SCOPE_LABELS[f.scope]?.[lang] ?? f.scope;
+  const label = `${scopeLabel}: ${METRIC_LABELS[f.metric][lang]}`;
   return (
     <div className="page">
       <PageHeader

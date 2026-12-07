@@ -587,6 +587,17 @@ a.deck-kpi:hover { border-color: rgba(150,200,255,.55); background: rgba(255,255
 .deck-table .n { text-align: end; font-weight: 600; font-variant-numeric: tabular-nums; }
 .deck-table a { color: inherit; text-decoration: none; }
 .deck-table a:hover { text-decoration: underline; }
+/* Top campaigns: up to 8 rows, each cell two lines (value + change), so tighter than the channel table. */
+.deck-campaigns { margin-top: calc(24 * var(--u)); font-size: calc(17 * var(--u)); line-height: 1.15; table-layout: fixed; }
+.deck-campaigns th, .deck-campaigns td { padding-block: calc(8 * var(--u)); vertical-align: top; }
+.deck-campaigns thead th { font-size: calc(12 * var(--u)); padding-bottom: calc(8 * var(--u)); }
+.deck-campaigns thead th:first-child { width: 32%; }
+/* A name takes its own direction (dir=auto) so a long English name in an Arabic report is cut at its end, still aligned right. */
+.deck-campaigns .deck-camp-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.deck[dir="rtl"] .deck-campaigns .deck-camp-name { text-align: right; }
+.deck-campaigns .deck-camp-sub { display: block; margin-top: calc(3 * var(--u)); font-size: calc(11 * var(--u)); font-weight: 600; opacity: .6; text-transform: uppercase; letter-spacing: calc(.5 * var(--u)); }
+.deck-camp-new { margin-inline-start: calc(8 * var(--u)); padding: 0 calc(6 * var(--u)); border-radius: calc(4 * var(--u)); background: rgba(96,165,250,.25); color: #bfdbfe; opacity: 1; }
+.deck-campaigns td .deck-delta { display: block; width: fit-content; margin-top: calc(3 * var(--u)); margin-inline-start: auto; justify-self: end; font-size: calc(11 * var(--u)); }
 .deck-commentary { margin: calc(30 * var(--u)) 0 0; max-width: calc(1150 * var(--u)); font-size: calc(24 * var(--u)); line-height: 1.6; font-weight: 500; }
 .deck-commentary.long { font-size: calc(19 * var(--u)); }
 .deck-foot { position: absolute; inset-inline: calc(84 * var(--u)); bottom: calc(38 * var(--u)); display: flex; justify-content: space-between; align-items: center; gap: calc(20 * var(--u));

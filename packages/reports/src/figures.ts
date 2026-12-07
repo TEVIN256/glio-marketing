@@ -59,9 +59,20 @@ export interface ReportModel {
    * The equal-length period just before, built the same way, for "vs previous period" (ADR-051). Present only
    * when GLIO's sync history covers that whole period; reports made before 2026-12-06 have neither field.
    */
-  comparison?: { period: { from: string; to: string }; figures: Figure[] };
+  comparison?: {
+    period: { from: string; to: string };
+    figures: Figure[];
+    /** The listed campaigns in the previous period, by scope (since 2026-12-07; empty figures = didn't run then). */
+    campaigns?: Array<{ scope: string; figures: Figure[] }>;
+  };
   /** Why a report made since 2026-12-06 has no comparison: GLIO hasn't synced the whole previous period. */
   comparisonMissing?: "not_synced";
+  /**
+   * Top campaigns by spend (ADR-052, reports made since 2026-12-07): `count` campaigns spent in the period, `top`
+   * lists the highest-spending ones. Their figures are built like the channel figures (scope
+   * "campaign:<platform>:<id>") and cite the raw payloads they came from. The name is the latest one synced.
+   */
+  campaigns?: { count: number; top: Array<{ scope: string; platform: string; name: string | null; figures: Figure[] }> };
 }
 
 /** The order figures are shown in everywhere (dashboard tiles, report page, shared page, email). */

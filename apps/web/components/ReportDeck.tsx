@@ -46,11 +46,14 @@ export function ReportDeck({ report, commentary, clientName, lang, t, figureHref
   const anyDrift = report.channels.some((c) => c.reconciliation === "drift");
   const reconNote = allOk ? t.deckReconOk : anyDrift ? t.deckReconDrift : t.deckReconPartial;
   const multi = channels.length > 1;
-  const total = 2 + (multi ? 1 + channels.length : 0) + 1;
+  // Top campaigns (ADR-052): a slide when at least two campaigns spent (one campaign would repeat The Results).
+  const camps = report.campaigns && report.campaigns.count >= 2 ? report.campaigns : null;
+  const total = 2 + (multi ? 1 + channels.length : 0) + (camps ? 1 : 0) + 1;
   // Previous period (stored with the report since 2026-12-06, ADR-051); the change is computed exactly from both figures.
   const prev = report.comparison;
   const prevFig = (scope: string, m: MetricId) => prev?.figures.find((f) => f.scope === scope && f.metric === m);
   const vsPrev = prev ? ` · ${t.deckVs.replace("{period}", deckPeriod(prev.period.from, prev.period.to, lang))}` : "";
+  const prevCampaign = (scope: string) => prev?.campaigns?.find((c) => c.scope === scope);
 
   // A figure's own display text; return on ad spend gets its "×" (the value itself is unchanged).
   const value = (f: Figure | undefined) => (f && f.status === "value" && f.display ? `${f.display[lang]}${f.metric === "roas" ? "×" : ""}` : null);
@@ -167,6 +170,64 @@ export function ReportDeck({ report, commentary, clientName, lang, t, figureHref
           </div>
         </section>
       ))}
+
+      {camps && (
+        <section className="deck-slide" aria-labelledby="deck-campaigns">
+          <div className="deck-inner">
+            <h2 id="deck-campaigns" className="deck-title">{t.deckTopCampaigns}</h2>
+            <p className="deck-kicker">{t.deckTopCampaignsKicker.replace("{period}", period)}{vsPrev}</p>
+            <table className="deck-table deck-campaigns">
+              <thead>
+                <tr>
+                  <th scope="col">{t.deckCampaign}</th>
+                  {TABLE.map((m) => <th key={m} scope="col" className="n">{metricLabel(m, lang, report.valueSources)}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {camps.top.map((c) => {
+                  const before = prevCampaign(c.scope);
+                  const isNew = before !== undefined && before.figures.length === 0;
+                  const id = c.scope.split(":").slice(2).join(":");
+                  return (
+                    <tr key={c.scope}>
+                      <th scope="row">
+                        <span className="deck-camp-name" dir="auto">{c.name ?? t.deckUnnamedCampaign.replace("{id}", id)}</span>
+                        <span className="deck-camp-sub">
+                          {scopeName(c.platform)}
+                          {isNew && <span className="deck-camp-new">{t.deckNewCampaign}</span>}
+                        </span>
+                      </th>
+                      {TABLE.map((m) => {
+                        const f = c.figures.find((x) => x.metric === m);
+                        const v = value(f);
+                        const d = before ? figureDelta(f, before.figures.find((x) => x.metric === m)) : null;
+                        return (
+                          <td key={m} className="n">
+                            {v && figureHref && f
+                              ? <a href={figureHref(f.id)} className="num" dir={m === "roas" ? "ltr" : undefined}>{v}</a>
+                              : <span className={v ? "num" : "deck-missing"} dir={v && m === "roas" ? "ltr" : undefined}>{v ?? "—"}</span>}
+                            {d && (
+                              <span className={`deck-delta ${d.tone}`}>
+                                {d.direction === "up" ? "▲" : d.direction === "down" ? "▼" : "■"} <span className="num">{d.percent}%</span>
+                              </span>
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <Foot
+              note={camps.count > camps.top.length
+                ? t.deckTopOf.replace("{n}", String(camps.top.length)).replace("{count}", String(camps.count))
+                : t.deckAllCampaigns.replace("{count}", String(camps.count))}
+              page={total - 1}
+            />
+          </div>
+        </section>
+      )}
 
       <section className="deck-slide" aria-labelledby="deck-meaning">
         <div className="deck-inner">

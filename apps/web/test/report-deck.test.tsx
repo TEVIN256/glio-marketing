@@ -43,7 +43,8 @@ describe("report deck", () => {
     expect(html.match(/class="deck-slide/g)).toHaveLength(3);
     expect(html).toContain('dir="rtl"');
     expect(deckPeriod("2026-11-01", "2026-11-30", "ar")).toContain("نوفمبر");
-    expect(html).not.toContain("href="); // shared view: no links
+    expect(html).not.toContain("<a "); // shared view: no figure links
+    expect(html).toContain('src="/glio-logo-glow.png"'); // the brand logo artwork, not typed text
   });
 
   it("shows the change vs the previous period from the stored comparison, or says why there is none", () => {

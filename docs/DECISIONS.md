@@ -315,7 +315,7 @@ Safety limits, cooldowns, expiry and approval are unchanged. These suggestions c
 
 **Context.** The owner wants reports in the agency's deck style (the KIAORA proposal made in Canva: dark navy with blue glows and grain, glowing GLIO. wordmark, bold titles, uppercase subheads, 16:9).
 **Decision.** `ReportDeck` replaces `ReportView` on the report page and the client's share page: cover (client, period), results (headline figures of all channels, or the only channel), by-channel table and one slide per channel when there are several, and the summary. It renders the stored snapshot only: every number is a figure's own display text (ROAS gets "×"), each figure links to its source page for the team; there is no previous-period comparison because snapshots don't hold one (nothing invented). Slides scale with container units; print uses a named 16:9 page (16 × 9 in) so "Print report → Save as PDF" gives one slide per page with backgrounds. Arabic decks are right-to-left with IBM Plex Sans Arabic; Latin text uses Inter (Google Fonts). Report emails are unchanged (they link to the report).
-**Consequence.** The wordmark is set in Inter Black, close to but not the Canva logo; a transparent PNG/SVG of the logo can replace it.
+**Consequence.** The wordmark is set in Inter Black, close to but not the Canva logo; a transparent PNG/SVG of the logo can replace it. *Update 2026-12-07:* the cover now uses the logo artwork itself (`apps/web/public/glio-logo-glow.png`, taken from the template PDF, glow included, faded to fully transparent before its edges so no box shows in print). The small footer mark is still text.
 
 ## ADR-051 Previous period comparison in reports
 

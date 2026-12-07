@@ -90,7 +90,8 @@ export function ReportDeck({ report, commentary, clientName, lang, t, figureHref
       <style>{"@page { size: 16in 9in; margin: 0; }"}</style>
       <section className="deck-slide deck-cover" aria-label={t.deckReport}>
         <div className="deck-inner">
-          <div className="deck-wordmark" aria-hidden="true">GLIO.</div>
+          {/* GLIO's own logo artwork (glow included), taken from the brand deck template; not re-typed text. */}
+          <img className="deck-logo" src="/glio-logo-glow.png" alt="GLIO" width={1400} height={676} decoding="sync" loading="eager" />
           <div className="deck-cover-title">
             <div className="l1">{t.deckPerformance}</div>
             <div className="l2">{t.deckReport}</div>

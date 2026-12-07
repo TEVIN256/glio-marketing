@@ -5,7 +5,7 @@ import { dict } from "@/lib/i18n";
 import { type StoreView, trackingVerdict } from "@/lib/store";
 
 describe("tracking check", () => {
-  const base = { storeGrossMinor: 1_000_000n, storeOrders: 40, adSpendMinor: 200_000n };
+  const base = { storeGrossMinor: 1_000_000n, storeOrders: 40, tiktokSpendMinor: 200_000n };
   it("flags double counting when TikTok claims more than the whole store sold", () => {
     expect(trackingVerdict({ ...base, tiktokWebValueMinor: 1_200_000n })).toBe("double_counting");
     expect(trackingVerdict({ ...base, tiktokWebValueMinor: 1_040_000n })).toBe("consistent"); // within 5% timing tolerance
@@ -15,7 +15,7 @@ describe("tracking check", () => {
     expect(trackingVerdict({ ...base, storeOrders: 10, tiktokWebValueMinor: 5_000n })).toBe("consistent"); // too few orders to judge
   });
   it("says so when there isn't enough to compare", () => {
-    expect(trackingVerdict({ ...base, adSpendMinor: 0n, tiktokWebValueMinor: 1n })).toBe("not_enough_data");
+    expect(trackingVerdict({ ...base, tiktokSpendMinor: 0n, tiktokWebValueMinor: 1n })).toBe("not_enough_data");
     expect(trackingVerdict({ ...base, tiktokWebValueMinor: null })).toBe("not_enough_data");
     expect(trackingVerdict({ ...base, storeOrders: 3, tiktokWebValueMinor: 1n })).toBe("not_enough_data");
   });
@@ -26,7 +26,7 @@ const props = { ws: "w", client: "c", period: { from: "2026-01-01", to: "2026-01
 const view: StoreView = {
   connection: { id: "s1", name: "Test Store", externalStoreId: "42", currency: "SAR", status: "active", lastErrorCode: null, lastSyncedAt: null },
   daysWithData: 30, periodDays: 30, currency: "SAR", orders: 120, grossMinor: 3_600_000n, refundedMinor: 100_000n, netMinor: 3_500_000n,
-  cancelledOrders: 4, partiallyRefundedOrders: 0, adSpendMinor: 1_000_000n, tiktokWebValueMinor: 1_800_000n, tracking: "consistent",
+  cancelledOrders: 4, partiallyRefundedOrders: 0, adSpendMinor: 1_000_000n, tiktokSpendMinor: 800_000n, tiktokWebValueMinor: 1_800_000n, tracking: "consistent",
 };
 
 describe("StoreCard", () => {

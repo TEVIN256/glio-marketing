@@ -33,8 +33,13 @@ export interface StoreView {
   netMinor: bigint;
   cancelledOrders: number;
   partiallyRefundedOrders: number;
-  /** TikTok spend and TikTok-reported WEBSITE purchase value on the days that have store figures. */
+  /**
+   * ALL channels' ad spend on the days that have store figures, in the store's currency (overall ROAS divides by it,
+   * like the report, ADR-053/055). Null when any channel uses another currency or a day's spend isn't known.
+   */
   adSpendMinor: bigint | null;
+  /** TikTok spend and TikTok-reported WEBSITE purchase value on the same days (the tracking check: TikTok's pixel). */
+  tiktokSpendMinor: bigint | null;
   tiktokWebValueMinor: bigint | null;
   tracking: TrackingVerdict;
 }
@@ -86,8 +91,8 @@ export async function syncClientStore(
  * twice (or for non-purchases); almost nothing while the store sells and ads run suggests the
  * pixel or its purchase event is not set up.
  */
-export function trackingVerdict(a: { storeGrossMinor: bigint; storeOrders: number; tiktokWebValueMinor: bigint | null; adSpendMinor: bigint | null }): TrackingVerdict {
-  if (a.tiktokWebValueMinor === null || a.adSpendMinor === null || a.adSpendMinor === 0n || a.storeOrders < 5) return "not_enough_data";
+export function trackingVerdict(a: { storeGrossMinor: bigint; storeOrders: number; tiktokWebValueMinor: bigint | null; tiktokSpendMinor: bigint | null }): TrackingVerdict {
+  if (a.tiktokWebValueMinor === null || a.tiktokSpendMinor === null || a.tiktokSpendMinor === 0n || a.storeOrders < 5) return "not_enough_data";
   // More than the whole store sold (5% tolerance for timing: TikTok attributes by click/view time).
   if (a.tiktokWebValueMinor * 100n > a.storeGrossMinor * 105n) return "double_counting";
   // Under 1% of store sales while ads spend and the store had at least 20 orders.
@@ -123,7 +128,17 @@ export async function loadStoreView(db: SqlExecutor, clientId: string, period: P
     [clientId, period.from, period.to, c.id],
   );
   const sameCurrency = t!.n > 0 && t!.currencies === 1 && currency !== null && t!.currency === currency;
-  const adSpendMinor = sameCurrency && t!.spend !== null ? BigInt(t!.spend) : null;
+  const tiktokSpendMinor = sameCurrency && t!.spend !== null ? BigInt(t!.spend) : null;
+  // Every channel (TikTok, Snapchat, Meta, Google Ads) on the same days, for overall ROAS.
+  const [a] = await db.query(
+    `select count(distinct m.currency)::int as currencies, min(m.currency) as currency, sum(m.spend_minor)::text as spend,
+            count(*)::int as n, count(m.spend_minor)::int as n_spend
+     from public.metric_daily m
+     where m.client_id = $1 and m.level = 'campaign' and m.date between $2 and $3
+       and exists (select 1 from public.store_sales_daily s where s.connection_id = $4 and s.date = m.date)`,
+    [clientId, period.from, period.to, c.id],
+  );
+  const adSpendMinor = a!.n > 0 && a!.currencies === 1 && a!.currency === currency && a!.n_spend === a!.n ? BigInt(a!.spend) : null;
   const tiktokWebValueMinor = sameCurrency && t!.n_value === t!.n && t!.web_value !== null ? BigInt(t!.web_value) : null;
   const grossMinor = BigInt(s!.gross);
   const periodDays = Math.round((Date.parse(`${period.to}T00:00:00Z`) - Date.parse(`${period.from}T00:00:00Z`)) / 86_400_000) + 1;
@@ -135,7 +150,7 @@ export async function loadStoreView(db: SqlExecutor, clientId: string, period: P
     daysWithData: s!.days, periodDays, currency,
     orders: s!.orders, grossMinor, refundedMinor: BigInt(s!.refunded), netMinor: BigInt(s!.net),
     cancelledOrders: s!.cancelled, partiallyRefundedOrders: s!.partial,
-    adSpendMinor, tiktokWebValueMinor,
-    tracking: trackingVerdict({ storeGrossMinor: grossMinor, storeOrders: s!.orders, tiktokWebValueMinor, adSpendMinor }),
+    adSpendMinor, tiktokSpendMinor, tiktokWebValueMinor,
+    tracking: trackingVerdict({ storeGrossMinor: grossMinor, storeOrders: s!.orders, tiktokWebValueMinor, tiktokSpendMinor }),
   };
 }

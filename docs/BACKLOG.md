@@ -13,7 +13,7 @@ When an item is built, move its outcome to `DECISIONS.md` (ADR) and `RUNBOOK.md`
 
 ## Later
 
-- **Onboarding (built 2026-12-05, ADR-049).** Next if useful: an .xlsx handover with an Accounts sheet; checks for
+- **Onboarding (built 2026-12-05, ADR-049; Excel handover 2026-12-07, ADR-057).** Next if useful: checks for
   GA4 property settings and Merchant Center feed via their APIs (needs extra Google scopes).
 
 - **TikTok Reporting API v2.0.** v1.3 has no announced end date. When it gets one, move the report calls behind the

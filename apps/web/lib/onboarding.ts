@@ -1,6 +1,7 @@
 import { todayIn } from "@glio/core";
 import { type SqlExecutor, type TagScan, applyProposals, detectTags, proposalsFromData, proposalsFromScan } from "@glio/sync";
 import { ScanError, fetchStorePage } from "./site-scan";
+import { type Cell, type CellStyle, type Sheet, buildXlsx } from "./xlsx";
 
 /** One checklist row as the pages use it. */
 export interface OnboardingItem {
@@ -88,6 +89,84 @@ export function onboardingCsv(args: {
   ]);
   const meta = [["Template", args.template], ["Store", args.storeUrl ?? ""]];
   return "﻿" + [...meta, [], head, ...rows].map((r) => r.map(csvField).join(",")).join("\r\n") + "\r\n";
+}
+
+/** An ad account or store connected to the client, for the handover's Accounts sheet. */
+export interface HandoverAccount {
+  platform: string;
+  name: string | null;
+  externalId: string;
+  currency: string | null;
+  status: string;
+}
+
+const PLATFORM_NAMES: Record<string, string> = {
+  tiktok: "TikTok", snapchat: "Snapchat", meta: "Meta", google_ads: "Google Ads", google_business_profile: "Google Business Profile",
+  zid: "Zid", salla: "Salla",
+};
+const STATUS_STYLE: Partial<Record<OnboardingItem["status"], CellStyle>> = { verified: "good", configured: "info", blocked: "bad", out_of_scope: "muted" };
+const ACCOUNT_STYLE: Record<string, CellStyle> = { active: "good", pending: "info", error: "bad", needs_reauth: "bad", disconnected: "muted" };
+
+/**
+ * The handover workbook (ADR-057): a Checklist sheet (the CSV's rows, coloured by status) and an Accounts sheet listing what
+ * GLIO knows about the client's accounts: the connected ad accounts and store, and every ID entered in the checklist.
+ * Labels come from the caller in the user's language; Arabic sheets run right to left. Cells are always text.
+ */
+export function onboardingXlsx(args: {
+  clientName: string; template: string; storeUrl: string | null; exportedAt: string; rtl: boolean;
+  items: OnboardingItem[]; accounts: HandoverAccount[]; stores: HandoverAccount[];
+  t: (key: string) => string; label: (key: string) => string; statusLabel: (s: string) => string; waitingLabel: (w: string) => string;
+}): Buffer {
+  const { t } = args;
+  const h = (v: string): Cell => ({ v, s: "header" });
+  const l = (v: string): Cell => ({ v, s: "label" });
+  const stamp = (iso: string) => iso.slice(0, 16).replace("T", " ");
+
+  const checklist: Sheet = {
+    name: t("xlsSheetChecklist"),
+    rtl: args.rtl,
+    widths: [34, 14, 14, 12, 26, 36, 40, 17],
+    freezeBelowRow: 7,
+    merges: ["B1:H1", "B2:H2", "B3:H3", "B4:H4"],
+    landscape: true,
+    rows: [
+      [l(t("xlsClient")), args.clientName],
+      [l(t("xlsTemplate")), args.template],
+      [l(t("xlsStore")), args.storeUrl ?? ""],
+      [l(t("xlsExported")), `${stamp(args.exportedAt)} UTC`],
+      [],
+      [h(t("onbItem")), h(t("onbStatus")), h(t("onbWaitingOn")), h(t("onbBlocksLaunch")), h(t("onbReference")), h(t("onbNote")),
+        h(t("xlsChecked")), h(t("xlsUpdated"))],
+      ...args.items.map((i): Cell[] => [
+        args.label(i.item_key),
+        { v: args.statusLabel(i.status), s: STATUS_STYLE[i.status] ?? "plain" },
+        args.waitingLabel(i.waiting_on),
+        i.blocks_launch ? t("xlsYes") : t("xlsNo"),
+        i.reference ?? "", i.note ?? "", i.evidence ?? "", `${stamp(i.updated_at)} UTC`,
+      ]),
+    ],
+  };
+
+  const connected = (a: HandoverAccount): Cell[] => [
+    PLATFORM_NAMES[a.platform] ?? a.platform, a.name ?? "", a.externalId, a.currency ?? "",
+    { v: t(`xlsAcc_${a.status}`) || a.status, s: ACCOUNT_STYLE[a.status] ?? "plain" }, t("xlsSrcConnected"),
+  ];
+  const entered = args.items.filter((i) => i.reference?.trim()).map((i): Cell[] => [
+    args.label(i.item_key), "", i.reference!.trim(), "", { v: args.statusLabel(i.status), s: STATUS_STYLE[i.status] ?? "plain" }, t("xlsSrcChecklist"),
+  ]);
+  const body = [...args.accounts.map(connected), ...args.stores.map(connected), ...entered];
+  const accounts: Sheet = {
+    name: t("xlsSheetAccounts"),
+    rtl: args.rtl,
+    widths: [30, 28, 26, 10, 18, 22],
+    freezeBelowRow: 2,
+    landscape: true,
+    rows: [
+      [h(t("xlsPlatform")), h(t("xlsName")), h(t("xlsAccountId")), h(t("xlsCurrency")), h(t("xlsStatusGlio")), h(t("xlsSource"))],
+      ...(body.length ? body : [[{ v: t("xlsNoAccounts"), s: "muted" } as Cell]]),
+    ],
+  };
+  return buildXlsx([checklist, accounts]);
 }
 
 /** Fill {placeholders} in a message template; unknown or empty values become "____" to fill in by hand. */

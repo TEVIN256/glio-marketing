@@ -96,7 +96,8 @@ export default async function OnboardingPage({
             )}
             <div className="row-actions">
               {access.canManage && <form action={runChecksAction}>{hidden}<button type="submit">{t.onbRunChecks}</button></form>}
-              <a className="button secondary" href={`${base}/onboarding/export`}>{t.onbExport}</a>
+              <a className="button secondary" href={`${base}/onboarding/export?format=xlsx`}>{t.onbExportXlsx}</a>
+              <a className="link-button" href={`${base}/onboarding/export`}>{t.onbExport}</a>
               {access.canManage && (
                 <form action={setOnboardingComplete}>
                   {hidden}<input type="hidden" name="done" value={ob.completed_at ? "0" : "1"} />

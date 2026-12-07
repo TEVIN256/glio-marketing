@@ -273,14 +273,12 @@ export async function createReportSnapshot(deps: SnapshotDeps, args: SnapshotArg
   const period = { from: args.dateFrom, to: args.dateTo };
   const { channels, total, valueSources } = await loadChannelTotals(deps.db, args.clientId, period);
   const current = buildReport({ period, channels, total, valueSources, digits: args.digits ?? "latn" });
-  // The commentary is written from this period's figures only (unchanged input and validation).
-  const commentary = await generateCommentary(deps.model, current);
-  // Top campaigns (ADR-052): stored next to the channel figures, after the commentary, which they don't feed.
+  // Top campaigns (ADR-052): stored next to the channel figures.
   const digits = args.digits ?? "latn";
   const campaigns = await topCampaigns(deps.db, args.clientId, period, digits);
   const previous = previousPeriodOf(period);
   let report: ReportModel = campaigns ? { ...current, campaigns } : current;
-  // Store sales (ADR-053), also stored after the commentary, which doesn't use them.
+  // Store sales (ADR-053).
   const store = await loadStoreTotals(deps.db, args.clientId, period);
   if (store && "totals" in store) {
     report = { ...report, store: {
@@ -290,6 +288,9 @@ export async function createReportSnapshot(deps: SnapshotDeps, args: SnapshotArg
   } else if (store) {
     report = { ...report, storeMissing: store.missing };
   }
+  // The commentary is written from this period's figures - channels, top campaigns and store (ADR-054) - before
+  // the comparison is attached: it never states a change, so it never sees the previous period.
+  const commentary = await generateCommentary(deps.model, report);
   if (await previousPeriodSynced(deps.db, args.clientId, previous)) {
     const prevFigures = buildReport({ ...(await loadChannelTotals(deps.db, args.clientId, previous)), period: previous, digits }).figures;
     // The same campaigns in the previous period (a campaign that didn't run then has no figures, so no change is shown).

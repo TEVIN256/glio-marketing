@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  type ChannelTotals, type CommentaryModel, allowedFor, buildReport, extractNumbers, formatDecimal, formatMoney,
-  formatPercent, generateCommentary, roundRatio, templateCommentary, validateText,
+  type ChannelTotals, type CommentaryModel, type ReportModel, allowedFor, buildReport, buildStoreFigures, campaignNameForModel,
+  commentaryInput, extractNumbers, formatDecimal, formatMoney, formatPercent, generateCommentary, roundRatio, templateCommentary,
+  validateText,
 } from "../src/index.ts";
 
 describe("formatting", () => {
@@ -201,5 +202,67 @@ describe("purchase value from several sources", () => {
     expect(metricLabel("purchase_value", "en", ["website", "shop"])).toBe("Purchase value (website + TikTok Shop)");
     expect(metricLabel("purchase_value", "ar", ["app"])).toContain("التطبيق");
     expect(metricLabel("spend", "en", ["website", "app"])).toBe("Spend");
+  });
+});
+
+describe("commentary on top campaigns and store sales (ADR-054)", () => {
+  // SYNTHETIC: two campaigns (one name with digits, one only digits) and a store.
+  const camp = (id: string, name: string | null, spend: bigint, value: bigint): ChannelTotals => ({
+    ...tiktok, scope: `campaign:tiktok:${id}`, spendMinor: spend, purchaseValueMinor: value,
+  });
+  const base = buildReport({ period, channels: [tiktok], total: null, digits: "latn" });
+  const c1 = camp("c1", "Test Campaign 11.11 Sale\u202e", 22_049n, 245_250n);
+  const c2 = camp("c2", "77", 11_740n, 82_000n);
+  const figs = buildReport({ period, channels: [c1, c2], total: null, digits: "latn" }).figures;
+  const report: ReportModel = {
+    ...base,
+    campaigns: { count: 3, top: [
+      { scope: c1.scope, platform: "tiktok", name: "Test Campaign 11.11 Sale\u202e", figures: figs.filter((f) => f.scope === c1.scope) },
+      { scope: c2.scope, platform: "tiktok", name: "77", figures: figs.filter((f) => f.scope === c2.scope) },
+    ] },
+    store: { platform: "zid", name: "Test Store", cancelledOrders: 1, partialRefunds: 0,
+      figures: buildStoreFigures({ currency: "SAR", orders: 15n, netSalesMinor: 225_000n, storePayloadIds: [1] }, base.figures.find((f) => f.metric === "spend"), "latn") },
+  };
+  const once = (out: { ar: string; en: string }): CommentaryModel => ({ name: "test", generate: async () => out });
+
+  it("gives the model the campaigns by rank and channel (no names, no platform ids) and the store figures", () => {
+    const input = commentaryInput(report) as { campaigns: { count: number; top: Array<{ rank: number; channel: string; figures: Array<{ id: string; metric: string }> }> }; store: { figures: Array<{ id: string }> } };
+    expect(input.campaigns.count).toBe(3);
+    expect(input.campaigns.top.map((c) => [c.rank, c.channel])).toEqual([[1, "tiktok"], [2, "tiktok"]]);
+    expect(input.campaigns.top[0]!.figures.map((f) => f.id)).toEqual(["campaign_1.spend", "campaign_1.conversions", "campaign_1.purchase_value", "campaign_1.cpa", "campaign_1.roas"]);
+    expect(input.store.figures.map((f) => f.id)).toEqual(["store.store_net_sales", "store.store_orders", "store.store_aov", "store.overall_roas"]);
+    // COMPLIANCE.md: no client, store or campaign names and no platform ids leave GLIO.
+    const sent = JSON.stringify(input);
+    for (const s of ["Test Campaign", "Test Store", "campaign:tiktok", "c1", "storePayloadIds", "rawPayloadIds"]) expect(sent).not.toContain(s);
+    expect(campaignNameForModel("  \u0000  ")).toBeNull();
+    expect(campaignNameForModel("Test Campaign 11.11 Sale\u202e")).toBe("Test Campaign 11.11 Sale"); // bidi override removed
+  });
+
+  it("accepts campaign and store numbers from the model, but no other number and no campaign name digits", async () => {
+    expect(allowedFor(report).has("6.66")).toBe(true); // store overall ROAS
+    expect(allowedFor(report).has("11.12")).toBe(true); // top campaign ROAS 2,452.50 / 220.49
+    const ok = await generateCommentary(once({
+      en: "Store net sales were SAR 2,250.00 and overall return on ad spend was 6.66. The top TikTok campaign spent SAR 220.49 and returned 11.12.",
+      ar: "بلغ صافي مبيعات المتجر 2,250.00 ر.س والعائد الإجمالي 6.66. وأنفقت أعلى حملات تيك توك 220.49 ر.س بعائد 11.12.",
+    }), report);
+    expect(ok.source).toBe("llm");
+
+    // A stray number is still caught.
+    const stray = await generateCommentary(once({ en: "The top campaign grew 12%.", ar: "نمت أعلى الحملات بنسبة 12٪." }), report);
+    expect(stray.source).toBe("template");
+    expect(stray.attempts[0]!.violations).toContain("en: number not in input: 12");
+
+    // The model never gets names, so a campaign name's digits in its text are rejected like any other number.
+    const named = await generateCommentary(once({ en: "Test Campaign 11.11 Sale led.", ar: "تصدرت Test Campaign 11.11 Sale." }), report);
+    expect(named.attempts[0]!.violations).toContain("en: number not in input: 11.11");
+  });
+
+  it("the template fallback states the store figures and the top campaign, and passes the same check", async () => {
+    const t = templateCommentary(report);
+    expect(t.en).toContain("Store sales: store net sales SAR 2,250.00, orders 15, overall return on ad spend 6.66.");
+    expect(t.en).toContain('The highest-spending campaign, "Test Campaign 11.11 Sale" on TikTok: spend SAR 220.49, return on ad spend 11.12.');
+    expect(t.ar).toContain("مبيعات المتجر");
+    const r = await generateCommentary(null, report);
+    expect(r.attempts.at(-1)).toMatchObject({ kind: "template", ok: true });
   });
 });

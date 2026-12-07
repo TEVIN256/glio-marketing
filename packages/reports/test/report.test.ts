@@ -88,7 +88,9 @@ async function verifySnapshot(snapshotId: string) {
     [snapshotId],
   );
   const report = s!.report as ReportModel;
-  const allowed = allowedNumbers(report.figures.flatMap((f) => (f.display ? [f.display.en, f.display.ar] : [])), report.period);
+  // Channel figures, plus (ADR-054) the top campaigns and store figures stored with the report.
+  const quotable = [...report.figures, ...(report.campaigns?.top ?? []).flatMap((c) => c.figures), ...(report.store?.figures ?? [])];
+  const allowed = allowedNumbers(quotable.flatMap((f) => (f.display ? [f.display.en, f.display.ar] : [])), report.period);
   const unverifiable = [...extractNumbers(s!.text_ar), ...extractNumbers(s!.text_en)].filter((n) => !allowed.has(n));
   expect(unverifiable, "numbers in the commentary not found in the snapshot").toEqual([]);
 
@@ -153,7 +155,7 @@ describe("M5 gate", () => {
        from report_snapshots s join ai_commentary c on c.id = s.commentary_id where s.id = $1`,
       [r.snapshotId],
     );
-    expect(row).toMatchObject({ input_sha256: r.commentary.inputSha256, prompt_version: "commentary-v1", report_sha256: r.reportSha256, created_by_label: "scheduler" });
+    expect(row).toMatchObject({ input_sha256: r.commentary.inputSha256, prompt_version: "commentary-v2", report_sha256: r.reportSha256, created_by_label: "scheduler" });
     expect(row!.input).toEqual(r.commentary.input);
     expect(row!.system_prompt_sha256).toMatch(/^[0-9a-f]{64}$/);
   });

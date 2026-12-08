@@ -9,7 +9,7 @@ export default async function ApprovalsPage({
 }: { params: Promise<{ ws: string }>; searchParams: Promise<Record<string, string | undefined>> }) {
   const { ws } = await params;
   const q = await searchParams;
-  const { lang, t } = await getDict();
+  const { lang, t, df } = await getDict();
   const { supabase, user } = await requireUser();
 
   const [{ data: workspace }, { data: membership }] = await Promise.all([
@@ -31,7 +31,7 @@ export default async function ApprovalsPage({
   return (
     <ApprovalsView
       ws={ws} workspaceName={workspace.name} rows={(rows ?? []) as ApprovalListRow[]} clients={clients ?? []} accounts={accounts ?? []}
-      userId={user.id} canDecide={canDecide} tab={tab} q={q} lang={lang} t={t} notifyOn={notify?.approvals_email ?? true}
+      userId={user.id} canDecide={canDecide} tab={tab} q={q} lang={lang} t={t} notifyOn={notify?.approvals_email ?? true} dt={df.dt}
     />
   );
 }

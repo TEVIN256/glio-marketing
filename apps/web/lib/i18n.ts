@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { CAL_COOKIE, type DateFormat, dateFormat, parseCalendar } from "./dates";
 
 /**
  * Arabic-first UI text. Arabic is the default; English is the second locale.
@@ -188,6 +189,14 @@ export const dict = {
     deleteWsConfirmError: "الاسم المكتوب لا يطابق اسم مساحة العمل. لم يُحذف شيء.",
     deleteWsError: "تعذّر حذف مساحة العمل. لم يُحذف شيء.",
     workspaceDeletedNotice: "حُذفت مساحة العمل وكل بياناتها.",
+    datesTitle: "عرض التواريخ",
+    datesIntro: "اختر طريقة عرض التواريخ في لوحة التحكم والتقارير. هذا الإعداد لك وحدك في هذا المتصفح.",
+    calendarGregorian: "ميلادي",
+    calendarBoth: "ميلادي مع الهجري",
+    calendarHijri: "هجري (أم القرى)",
+    datesNote: "للعرض فقط: يحفظ GLIO البيانات ويجمعها حسب التاريخ الميلادي بتوقيت الرياض، ورسائل البريد تبقى بالميلادي.",
+    datesSave: "حفظ",
+    datesSaved: "تم حفظ طريقة عرض التواريخ.",
     twoStepTitle: "التحقق بخطوتين",
     twoStepOn: "مفعّل",
     twoStepOffShort: "غير مفعّل",
@@ -962,6 +971,14 @@ export const dict = {
     deleteWsConfirmError: "The name you typed doesn't match the workspace's name. Nothing was deleted.",
     deleteWsError: "Could not delete the workspace. Nothing was deleted.",
     workspaceDeletedNotice: "The workspace and all its data were deleted.",
+    datesTitle: "Dates",
+    datesIntro: "Choose how dates are shown on the dashboard and in reports. This setting is just for you, in this browser.",
+    calendarGregorian: "Gregorian",
+    calendarBoth: "Gregorian with Hijri",
+    calendarHijri: "Hijri (Umm al-Qura)",
+    datesNote: "Display only: GLIO stores and totals data by Gregorian date in Riyadh time, and emails stay Gregorian.",
+    datesSave: "Save",
+    datesSaved: "Date display saved.",
     twoStepTitle: "Two-step sign-in",
     twoStepOn: "On",
     twoStepOffShort: "Off",
@@ -1566,7 +1583,9 @@ export async function getLang(): Promise<Lang> {
   return value === "en" ? "en" : "ar";
 }
 
-export async function getDict(): Promise<{ lang: Lang; t: Dict; dir: "rtl" | "ltr" }> {
-  const lang = await getLang();
-  return { lang, t: dict[lang], dir: lang === "ar" ? "rtl" : "ltr" };
+/** The person's language, its text, and date formatters for their calendar choice (ADR-060). */
+export async function getDict(): Promise<{ lang: Lang; t: Dict; dir: "rtl" | "ltr"; df: DateFormat }> {
+  const jar = await cookies();
+  const lang: Lang = jar.get(LANG_COOKIE)?.value === "en" ? "en" : "ar";
+  return { lang, t: dict[lang], dir: lang === "ar" ? "rtl" : "ltr", df: dateFormat(lang, parseCalendar(jar.get(CAL_COOKIE)?.value)) };
 }

@@ -82,6 +82,19 @@ describe("report deck", () => {
     expect(html).toContain('src="/glio-logo-glow.png"'); // the brand logo artwork, not typed text
   });
 
+  it("shows the Hijri period on the cover when the viewer asked for it, and leads with it in Hijri mode", () => {
+    const props = { report, commentary, clientName: "Test Client A1", t: dict.en } as const;
+    const greg = renderToStaticMarkup(<ReportDeck {...props} lang="en" />);
+    expect(greg).not.toContain("period-alt");
+    expect(greg).not.toContain("Jumada");
+    const both = renderToStaticMarkup(<ReportDeck {...props} lang="en" calendar="both" />);
+    expect(both).toContain('<div class="period">1 – 30 November 2026</div><div class="period period-alt">21 Jumada I – 20 Jumada II 1448 AH</div>');
+    expect(both.match(/Jumada/g)).toHaveLength(2); // only on the cover; slide kickers stay Gregorian
+    const hijri = renderToStaticMarkup(<ReportDeck {...props} lang="ar" t={dict.ar} calendar="hijri" />);
+    expect(hijri).toContain('<div class="period">21 جمادى الأولى – 20 جمادى الآخرة 1448 هـ</div><div class="period period-alt">1 – 30 نوفمبر 2026</div>');
+    expect(hijri.match(/جمادى الأولى/g)!.length).toBeGreaterThan(1); // kickers use the Hijri period too
+  });
+
   it("shows the change vs the previous period from the stored comparison, or says why there is none", () => {
     const prevRep = buildReport({
       period: { from: "2026-10-02", to: "2026-10-31" },

@@ -1,5 +1,4 @@
 import { cookies } from "next/headers";
-import { riyadhDateTime } from "@/lib/sync-status";
 import { notFound } from "next/navigation";
 import type { ReportModel } from "@glio/reports";
 import { PageHeader } from "@/components/app/PageHeader";
@@ -22,7 +21,7 @@ export default async function SnapshotPage({
 }: { params: Promise<{ ws: string; client: string; snapshot: string }>; searchParams: Promise<Record<string, string | undefined>> }) {
   const { ws, client, snapshot } = await params;
   const q = await searchParams;
-  const { lang, t } = await getDict();
+  const { lang, t, df } = await getDict();
   const { supabase, user } = await requireUser();
 
   const [{ data: s }, { data: clientRow }, { data: workspace }] = await Promise.all([
@@ -55,7 +54,7 @@ export default async function SnapshotPage({
     ? (await serverDb().query("select id, email from auth.users where id = any($1::uuid[])", [memberIds])).map((r) => [r.id, r.email])
     : []);
   const shareById = new Map((shares ?? []).map((sh) => [sh.id as string, sh]));
-  const fmt = (iso: string) => riyadhDateTime(iso);
+  const fmt = df.dt;
   const now = Date.now();
 
   return (
@@ -69,7 +68,7 @@ export default async function SnapshotPage({
         title={<>{clientRow?.name ?? t.reports} · <span className="num">{s.date_from} → {s.date_to}</span></>}
         subtitle={
           <>
-            {t.reportSub} <span className="muted">· {t.createdAt} <span className="num">{riyadhDateTime(s.created_at)}</span>
+            {t.reportSub} <span className="muted">· {t.createdAt} <span className="num">{df.dt(s.created_at)}</span>
             {" "}· {t.fingerprint} <code className="num">{String(s.report_sha256).slice(0, 12)}…</code></span>
           </>
         }
@@ -82,6 +81,7 @@ export default async function SnapshotPage({
         clientName={clientRow?.name ?? ""}
         lang={lang}
         t={t}
+        calendar={df.cal}
         figureHref={(id) => `/w/${ws}/c/${client}/r/${s.id}/f/${encodeURIComponent(id)}`}
       />
 

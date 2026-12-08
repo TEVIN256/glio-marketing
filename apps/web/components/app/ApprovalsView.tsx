@@ -8,7 +8,6 @@ import { PageHeader } from "./PageHeader";
 import { checkSuggestions, decideApproval, saveNotifySetting, undoChange } from "@/app/(app)/w/[ws]/approvals/actions";
 
 const UNDO_DAYS = 30;
-const fmtTime = (iso: string) => riyadhDateTime(iso);
 
 export interface ApprovalListRow {
   id: string; client_id: string; kind: string; payload: Record<string, unknown> | null; status: string;
@@ -33,10 +32,13 @@ export interface ApprovalsViewProps {
   now?: number;
   /** My own "email me" setting (owners/managers get these emails). */
   notifyOn?: boolean;
+  /** Date-time formatter honouring the person's calendar setting (defaults to Gregorian). */
+  dt?: (iso: string) => string;
 }
 
 /** Pending requests to decide, and the history of applied / rejected / failed / undone changes. */
-export function ApprovalsView({ ws, workspaceName, rows, clients, accounts, userId: uid, canDecide, tab, q, lang, t, now = Date.now(), notifyOn = true }: ApprovalsViewProps) {
+export function ApprovalsView({ ws, workspaceName, rows, clients, accounts, userId: uid, canDecide, tab, q, lang, t, now = Date.now(), notifyOn = true, dt = riyadhDateTime }: ApprovalsViewProps) {
+  const fmtTime = dt;
   const tx = (key: string): string | undefined => (t as Record<string, string>)[key];
   const user = { id: uid };
   const workspace = { name: workspaceName };

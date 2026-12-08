@@ -12,7 +12,8 @@ import { Kpi } from "@/components/app/Kpi";
 import { PageHeader } from "@/components/app/PageHeader";
 import { TrendChart } from "@/components/app/TrendChart";
 import { shortDate } from "@/lib/short-date";
-import { type SyncRunRow, accountSyncs, connectionState, riyadhDateTime } from "@/lib/sync-status";
+import { type SyncRunRow, accountSyncs, connectionState } from "@/lib/sync-status";
+import type { DateFormat } from "@/lib/dates";
 import { isolateNumbers } from "@/components/ReportView";
 import { clientAccess } from "@/lib/authz";
 import { CHART_METRICS, type ChartMetric, loadOverview } from "@/lib/dashboard";
@@ -40,7 +41,7 @@ export default async function ClientDashboard({
 }: { params: Promise<{ ws: string; client: string }>; searchParams: Promise<Record<string, string | undefined>> }) {
   const { ws, client } = await params;
   const q = await searchParams;
-  const { lang, t } = await getDict();
+  const { lang, t, df } = await getDict();
   const access = await clientAccess(ws, client);
   if (!access.canView || !access.client) notFound();
   const { supabase, user } = access;
@@ -243,7 +244,7 @@ export default async function ClientDashboard({
         title={access.client.name}
         subtitle={
           <>
-            <span className="num">{period.from} → {period.to}</span>
+            <span className="num">{df.period(period.from, period.to)}</span>
             {reconState && (
               <span className={`badge ${reconState === "ok" ? "ok" : reconState === "drift" ? "drift" : "other"}`}>
                 {reconState === "ok" ? t.reconOk : reconState === "drift" ? t.reconDrift : t.reconUnchecked}
@@ -369,7 +370,7 @@ export default async function ClientDashboard({
           <h2>{t.noActivityTitle}</h2>
           <p className="muted">
             {t.noActivityHint}{" "}
-            {lastSuccess && <>{t.lastSynced} <span className="num">{riyadhDateTime(lastSuccess)}</span>.</>}
+            {lastSuccess && <>{t.lastSynced} <span className="num">{df.dt(lastSuccess)}</span>.</>}
           </p>
           {canSync && <div className="empty-actions">{syncForm(t.syncThisPeriod, false)}</div>}
         </section>
@@ -410,7 +411,7 @@ export default async function ClientDashboard({
         <TrendChart
           points={points}
           lang={lang}
-          title={`${METRIC_LABELS[metric][lang]} · ${period.from} → ${period.to}`}
+          title={`${METRIC_LABELS[metric][lang]} · ${df.period(period.from, period.to)}`}
           noDataLabel={t.noDataDay}
           unit={metric === "spend" && overview.currency ? (lang === "ar" ? "ر.س" : overview.currency) : ""}
         />
@@ -422,7 +423,7 @@ export default async function ClientDashboard({
               <tbody>
                 {overview.daily[metric].map((p) => (
                   <tr key={p.date}>
-                    <td><span className="num">{p.date}</span> <span className="muted">· {shortDate(p.date, lang)}</span></td>
+                    <td><span className="num">{p.date}</span> <span className="muted">· {shortDate(p.date, lang)}{df.hijri(p.date) && <> · {df.hijri(p.date)}</>}</span></td>
                     <td className="n">{p.display ? <span className="num">{p.display[lang]}</span> : <span className="muted">{t.noDataDay}</span>}</td>
                   </tr>
                 ))}
@@ -470,7 +471,7 @@ export default async function ClientDashboard({
                   {snapshots.slice(1).map((s) => (
                     <li key={s.id}>
                       <a href={`${base}/r/${s.id}`}><span className="num">{s.date_from} → {s.date_to}</span></a>
-                      <span className="muted"> · {t.createdAt} <span className="num">{riyadhDateTime(s.created_at)}</span></span>
+                      <span className="muted"> · {t.createdAt} <span className="num">{df.dt(s.created_at)}</span></span>
                     </li>
                   ))}
                 </ul>
@@ -493,7 +494,7 @@ export default async function ClientDashboard({
                   </span>
                   <span className="account-sync">
                     <span className={`badge ${a.status === "active" ? "ok" : a.status === "error" ? "drift" : "other"}`}>{statusLabel[a.status] ?? a.status}</span>
-                    <AccountSyncLine sync={syncs.get(a.id)} t={t} lang={lang} />
+                    <AccountSyncLine sync={syncs.get(a.id)} t={t} lang={lang} df={df} />
                     {access.canManage && a.status === "active" && (
                       <details className="row-menu disconnect-menu">
                         <summary className="link-button">{t.tiktokDisconnect}</summary>
@@ -540,7 +541,7 @@ export default async function ClientDashboard({
                   </span>
                   <span className="account-sync">
                     <span className={`badge ${a.status === "active" ? "ok" : a.status === "error" ? "drift" : "other"}`}>{statusLabel[a.status] ?? a.status}</span>
-                    <AccountSyncLine sync={syncs.get(a.id)} t={t} lang={lang} />
+                    <AccountSyncLine sync={syncs.get(a.id)} t={t} lang={lang} df={df} />
                     {access.canManage && a.status === "active" && (
                       <details className="row-menu disconnect-menu">
                         <summary className="link-button">{t.tiktokDisconnect}</summary>
@@ -586,8 +587,8 @@ export default async function ClientDashboard({
                   </span>
                   <span className="account-sync">
                     <span className={`badge ${a.status === "active" ? "ok" : a.status === "error" ? "drift" : "other"}`}>{statusLabel[a.status] ?? a.status}</span>
-                    <AccountSyncLine sync={syncs.get(a.id)} t={t} lang={lang} />
-                    {a.status === "active" && tokenExpiry.has(a.id) && <TokenExpiryLine expiresAt={tokenExpiry.get(a.id) ?? null} t={t} />}
+                    <AccountSyncLine sync={syncs.get(a.id)} t={t} lang={lang} df={df} />
+                    {a.status === "active" && tokenExpiry.has(a.id) && <TokenExpiryLine expiresAt={tokenExpiry.get(a.id) ?? null} t={t} df={df} />}
                     {access.canManage && a.status === "active" && (
                       <details className="row-menu disconnect-menu">
                         <summary className="link-button">{t.tiktokDisconnect}</summary>
@@ -633,7 +634,7 @@ export default async function ClientDashboard({
                   </span>
                   <span className="account-sync">
                     <span className={`badge ${a.status === "active" ? "ok" : a.status === "error" ? "drift" : "other"}`}>{statusLabel[a.status] ?? a.status}</span>
-                    <AccountSyncLine sync={syncs.get(a.id)} t={t} lang={lang} />
+                    <AccountSyncLine sync={syncs.get(a.id)} t={t} lang={lang} df={df} />
                     {access.canManage && a.status === "active" && (
                       <details className="row-menu disconnect-menu">
                         <summary className="link-button">{t.tiktokDisconnect}</summary>
@@ -668,7 +669,7 @@ export default async function ClientDashboard({
 
       {(storeView || (access.canManage && env.zidConfigured())) && (
         <StoreCard
-          view={storeView} t={t} lang={lang} ws={ws} client={client} period={period} canManage={access.canManage}
+          view={storeView} t={t} lang={lang} ws={ws} client={client} period={period} canManage={access.canManage} dt={df.dt}
           actions={{ connect: connectZid, sync: syncStore, disconnect: disconnectStoreAction }}
         />
       )}
@@ -882,13 +883,13 @@ export default async function ClientDashboard({
                 {recentDeliveries.map((d) => (
                   <tr key={d.id}>
                     <td dir="ltr">{d.recipient}</td>
-                    <td><span className="num">{d.period_from} → {d.period_to}</span></td>
+                    <td><span className="num">{df.period(d.period_from, d.period_to)}</span></td>
                     <td>
                       <span className={`badge ${d.status === "sent" ? "ok" : "drift"}`}>
                         {d.status === "sent" ? t.deliverySent : `${t.deliveryFailed}${d.error_code ? ` (${d.error_code})` : ""}`}
                       </span>
                     </td>
-                    <td className="n"><span className="num muted">{riyadhDateTime(d.created_at)}</span></td>
+                    <td className="n"><span className="num muted">{df.dt(d.created_at)}</span></td>
                   </tr>
                 ))}
               </tbody>
@@ -920,10 +921,11 @@ export default async function ClientDashboard({
 }
 
 /** "Last synced …", or the last failure with its hint, under each connected account. */
-function AccountSyncLine({ sync, t, lang }: {
+function AccountSyncLine({ sync, t, lang, df }: {
   sync: ReturnType<typeof accountSyncs> extends Map<string, infer V> ? V | undefined : never;
   t: Record<string, string>;
   lang: "ar" | "en";
+  df: DateFormat;
 }) {
   if (!sync?.last) return <span className="muted small">{t.notSyncedYet}</span>;
   const failed = sync.last.status === "failed";
@@ -931,23 +933,23 @@ function AccountSyncLine({ sync, t, lang }: {
     <span className={`small ${failed ? "sync-failed" : "muted"}`}>
       {failed ? (
         <>
-          {t.lastSyncFailed} <span className="num">{riyadhDateTime(sync.last.started_at)}</span>
+          {t.lastSyncFailed} <span className="num">{df.dt(sync.last.started_at)}</span>
           {sync.last.error_code && <> · {hintFor(sync.last.error_code, lang) ?? <code className="num">{sync.last.error_code}</code>}</>}
         </>
       ) : sync.last.status === "running" ? (
         <>{t.syncRunning}</>
       ) : (
-        <>{t.lastSynced} <span className="num">{riyadhDateTime(sync.lastSucceededAt ?? sync.last.started_at)}</span></>
+        <>{t.lastSynced} <span className="num">{df.dt(sync.lastSucceededAt ?? sync.last.started_at)}</span></>
       )}
     </span>
   );
 }
 
 /** How long a connection's token lasts (ADR-047): warn 14 days ahead, "expired" after. */
-function TokenExpiryLine({ expiresAt, t }: { expiresAt: string | null; t: Record<string, string> }) {
+function TokenExpiryLine({ expiresAt, t, df }: { expiresAt: string | null; t: Record<string, string>; df: DateFormat }) {
   if (!expiresAt) return <span className="small muted">{t.tokenNoExpiry}</span>;
   const ms = new Date(expiresAt).getTime() - Date.now();
-  const date = <span className="num">{riyadhDateTime(expiresAt)}</span>;
+  const date = <span className="num">{df.dt(expiresAt)}</span>;
   const [before, after = ""] = (ms <= 0 ? t.tokenExpired : ms < 14 * 86_400_000 ? t.tokenReconnectBy : t.tokenValidUntil).split("{date}");
   return <span className={ms < 14 * 86_400_000 ? "small badge drift" : "small muted"}>{before}{date}{after}</span>;
 }

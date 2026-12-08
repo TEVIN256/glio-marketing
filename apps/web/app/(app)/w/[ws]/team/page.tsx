@@ -1,5 +1,4 @@
 import { cookies } from "next/headers";
-import { riyadhDateTime } from "@/lib/sync-status";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/app/PageHeader";
 import { ERROR_HINTS } from "@/lib/errors";
@@ -9,7 +8,6 @@ import { serverDb } from "@/lib/server-db";
 import { requireUser } from "@/lib/supabase/server";
 import { changeRole, inviteMember, removeMember, revokeInvite, deleteWorkspace, setTwoStepRequirement } from "./actions";
 
-const fmt = (iso: string) => riyadhDateTime(iso);
 
 /** The workspace team: members and roles (owners/managers), invites and changes (owners only). */
 export default async function TeamPage({
@@ -17,7 +15,8 @@ export default async function TeamPage({
 }: { params: Promise<{ ws: string }>; searchParams: Promise<Record<string, string | undefined>> }) {
   const { ws } = await params;
   const q = await searchParams;
-  const { lang, t } = await getDict();
+  const { lang, t, df } = await getDict();
+  const fmt = df.dt;
   const { supabase, user, aal } = await requireUser();
 
   const [{ data: workspace }, { data: me }] = await Promise.all([

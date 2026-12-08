@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: "GLIO", robots: { index: false, follo
 /** A report opened through a share link: read-only, no GLIO account needed. */
 export default async function SharedReportPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  const { lang, t } = await getDict();
+  const { lang, t, df } = await getDict();
   const shared = await openShare(serverDb(), token);
 
   return (
@@ -30,14 +30,14 @@ export default async function SharedReportPage({ params }: { params: Promise<{ t
             <header className="page-header">
               <div>
                 <p className="crumbs">{t.sharedReport}</p>
-                <h1><bdi>{shared.clientName}</bdi> · <span className="num">{shared.report.period.from} → {shared.report.period.to}</span></h1>
+                <h1><bdi>{shared.clientName}</bdi> · <span className="num">{df.period(shared.report.period.from, shared.report.period.to)}</span></h1>
                 <p className="page-sub">
                   {t.sharedValidUntil} <span className="num">{shared.expiresAt.slice(0, 10)}</span>
                 </p>
               </div>
             </header>
             <div className="row-actions no-print"><PrintButton label={t.printReport} /></div>
-            <ReportDeck report={shared.report} commentary={shared.commentary} clientName={shared.clientName} lang={lang} t={t} />
+            <ReportDeck report={shared.report} commentary={shared.commentary} clientName={shared.clientName} lang={lang} t={t} calendar={df.cal} />
             <p className="fine-print no-print">{t.sharedFooter}</p>
           </div>
         ) : (

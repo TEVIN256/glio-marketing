@@ -3,6 +3,7 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { LANG_COOKIE } from "@/lib/i18n";
+import { CAL_COOKIE, parseCalendar } from "@/lib/dates";
 import { supabaseAsUser } from "@/lib/supabase/server";
 
 export async function switchLanguage(formData: FormData) {
@@ -17,6 +18,13 @@ export async function switchLanguage(formData: FormData) {
     back = "/";
   }
   redirect(back.startsWith("/") && !back.startsWith("//") ? back : "/");
+}
+
+/** The person's date display (ADR-060): Gregorian, Gregorian with Hijri, or Hijri. A cookie like the language; display only. */
+export async function switchCalendar(formData: FormData) {
+  const cal = parseCalendar(formData.get("calendar"));
+  (await cookies()).set(CAL_COOKIE, cal, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax" });
+  redirect("/account?cal=saved#dates");
 }
 
 export async function signOut() {

@@ -4,20 +4,23 @@ import { env } from "@/lib/env";
 import { getDict } from "@/lib/i18n";
 import { serverDb } from "@/lib/server-db";
 import { TwoStepSetup } from "@/components/app/TwoStepSetup";
-import { riyadhDateTime } from "@/lib/sync-status";
 import { requireUser } from "@/lib/supabase/server";
 import { MAX_AUTHENTICATORS, verifiedAuthenticators } from "@/lib/two-step";
 import { deleteMyAccount } from "./actions";
 import { removeTwoStepDevice } from "./two-step-actions";
+import { switchCalendar } from "@/app/actions";
+import { CALENDARS, dateFormat } from "@/lib/dates";
 
-/** The signed-in person's own account: who they are, two-step sign-in (ADR-058), and deleting the account. */
+/** The signed-in person's own account: who they are, two-step sign-in (ADR-058), how dates are shown (ADR-060), and deleting the account. */
 export default async function AccountPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const q = await searchParams;
-  const { lang, t } = await getDict();
+  const { lang, t, df } = await getDict();
   const { user, requiredBy } = await requireUser({ allowTwoStepSetup: true });
   // Server read of this person's own owner rows only (their id comes from the verified session).
   const blockers = await accountDeletionBlockers(serverDb(), user.id);
   const devices = verifiedAuthenticators(user.factors);
+  const now = new Date().toISOString();
+  const calName = { gregorian: t.calendarGregorian, both: t.calendarBoth, hijri: t.calendarHijri };
   const done = { on: t.twoStepEnabled, added: t.twoStepAdded, removed: t.twoStepRemoved, off: t.twoStepTurnedOff }[q.ts ?? ""];
   const removeError = { format: t.twoStepFormat, code: t.twoStepBadCode, rate: t.twoStepRate, failed: t.twoStepFailed, required: t.twoStepKeepOne }[q.tse ?? ""];
 
@@ -47,7 +50,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
               <li key={f.id}>
                 <div>
                   <strong><bdi>{f.friendly_name || t.twoStepDefaultDevice}</bdi></strong>
-                  <div className="muted">{t.twoStepAddedOn} <span className="num">{riyadhDateTime(f.created_at)}</span></div>
+                  <div className="muted">{t.twoStepAddedOn} <span className="num">{df.dt(f.created_at)}</span></div>
                 </div>
                 <details>
                   <summary className="link-button">{t.twoStepRemove}</summary>
@@ -75,6 +78,25 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
             }} />
           </>
         )}
+      </section>
+
+      <section id="dates" className="card stack" aria-labelledby="dates-h">
+        <h2 id="dates-h">{t.datesTitle}</h2>
+        <p className="muted">{t.datesIntro}</p>
+        {q.cal === "saved" && <p className="notice" role="status">{t.datesSaved}</p>}
+        <form className="stack" action={switchCalendar}>
+          <fieldset className="choice">
+            <legend className="sr-only">{t.datesTitle}</legend>
+            {CALENDARS.map((c) => (
+              <label key={c}>
+                <input type="radio" name="calendar" value={c} defaultChecked={df.cal === c} /> {calName[c]}
+                <span className="muted fine-print"> · <span className="num">{dateFormat(lang, c).dt(now)}</span></span>
+              </label>
+            ))}
+          </fieldset>
+          <p className="fine-print">{t.datesNote}</p>
+          <div><button type="submit">{t.datesSave}</button></div>
+        </form>
       </section>
 
       <section id="delete-account" className="card stack danger-card" aria-labelledby="delete-account-h">

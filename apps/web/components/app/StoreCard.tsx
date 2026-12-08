@@ -15,7 +15,7 @@ type Action = (formData: FormData) => Promise<void>;
  * tracking check (TikTok-reported website purchase value vs real store sales).
  */
 export function StoreCard({
-  view, t, lang, ws, client, period, canManage, actions,
+  view, t, lang, ws, client, period, canManage, actions, dt = riyadhDateTime,
 }: {
   view: StoreView | null;
   t: Dict;
@@ -25,6 +25,8 @@ export function StoreCard({
   period: Period;
   canManage: boolean;
   actions: { connect: Action; sync: Action; disconnect: Action };
+  /** Date-time formatter honouring the person's calendar setting (defaults to Gregorian). */
+  dt?: (iso: string) => string;
 }) {
   const hidden = (
     <>
@@ -69,7 +71,7 @@ export function StoreCard({
       <p className="small">
         <strong><bdi>{c.name ?? c.externalStoreId}</bdi></strong>
         <span className="muted"> · <bdi dir="ltr">Zid {c.externalStoreId}</bdi>
-          {c.lastSyncedAt && <> · {t.storeLastSynced} <span className="num">{riyadhDateTime(c.lastSyncedAt)}</span></>}</span>
+          {c.lastSyncedAt && <> · {t.storeLastSynced} <span className="num">{dt(c.lastSyncedAt)}</span></>}</span>
       </p>
       {c.lastErrorCode && (
         <p className="notice error" role="alert">{t.storeError} {hintFor(c.lastErrorCode, lang)} <code className="num">({c.lastErrorCode})</code></p>

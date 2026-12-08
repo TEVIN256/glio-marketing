@@ -4,7 +4,6 @@ import { ACTIVITY_GROUPS, type ActivityGroup, actionsIn, describeAction } from "
 import { getDict } from "@/lib/i18n";
 import { serverDb } from "@/lib/server-db";
 import { requireUser } from "@/lib/supabase/server";
-import { riyadhDateTime } from "@/lib/sync-status";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PAGE = 200;
@@ -15,7 +14,7 @@ export default async function ActivityPage({ params, searchParams }: {
 }) {
   const { ws } = await params;
   const q = await searchParams;
-  const { lang, t } = await getDict();
+  const { lang, t, df } = await getDict();
   const { supabase, user } = await requireUser();
   const { data: me } = await supabase.from("memberships").select("role").eq("workspace_id", ws).eq("user_id", user.id).maybeSingle();
   if (!me || !["owner", "manager"].includes(me.role)) notFound();
@@ -93,7 +92,7 @@ export default async function ActivityPage({ params, searchParams }: {
                   const snapshot = r.entity_type === "report_snapshot" && cid ? `/w/${ws}/c/${cid}/r/${r.entity_id}` : null;
                   return (
                     <tr key={r.id}>
-                      <td><span className="num muted">{riyadhDateTime(r.created_at)}</span></td>
+                      <td><span className="num muted">{df.dt(r.created_at)}</span></td>
                       <td><bdi dir="ltr">{who(r)}</bdi></td>
                       <td>{snapshot && clientName.has(cid!) ? <a href={snapshot}>{describeAction(r.action, lang)}</a> : describeAction(r.action, lang)}</td>
                       <td>{cid ? (clientName.has(cid) ? <bdi>{clientName.get(cid)}</bdi> : <span className="muted">{t.activityDeletedClient}</span>) : <span className="muted">—</span>}</td>

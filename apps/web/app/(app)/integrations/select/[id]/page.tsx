@@ -5,7 +5,6 @@ import { clientAccess } from "@/lib/authz";
 import { getDict } from "@/lib/i18n";
 import { serverDb } from "@/lib/server-db";
 import { requireUser } from "@/lib/supabase/server";
-import { riyadhDateTime } from "@/lib/sync-status";
 import { cancelConnection, connectChosenAccounts } from "./actions";
 
 // Connecting runs the first 30-day sync before redirecting.
@@ -18,7 +17,7 @@ export const maxDuration = 60;
 export default async function SelectTikTokAccounts({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { user } = await requireUser();
-  const { lang, t } = await getDict();
+  const { lang, t, df } = await getDict();
   // Only the user who started the connection can load it (checked in the query), then their role on the client.
   const pending = await loadPendingConnection(serverDb(), { id, userId: user.id });
 
@@ -71,7 +70,7 @@ export default async function SelectTikTokAccounts({ params }: { params: Promise
           <button type="submit" formAction={connectChosenAccounts}>{t.pickConnect}</button>
           <button type="submit" formAction={cancelConnection} className="secondary" formNoValidate>{t.pickCancel}</button>
         </div>
-        <p className="fine-print">{t.pickExpires} <span className="num">{riyadhDateTime(pending.expiresAt.replace(" ", "T"))}</span></p>
+        <p className="fine-print">{t.pickExpires} <span className="num">{df.dt(pending.expiresAt.replace(" ", "T"))}</span></p>
       </form>
     </div>
   );

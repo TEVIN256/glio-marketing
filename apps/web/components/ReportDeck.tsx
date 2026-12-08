@@ -1,6 +1,8 @@
 import { type Figure, METRIC_ORDER, type MetricId, type ReportModel, SCOPE_LABELS, metricLabel } from "@glio/reports";
 import type { Dict, Lang } from "@/lib/i18n";
 import { figureDelta } from "@/lib/delta";
+import { hijriPeriod } from "@glio/core";
+import type { CalendarPref } from "@/lib/dates";
 import { isolateNumbers } from "./ReportView";
 
 /**
@@ -22,6 +24,8 @@ export interface ReportDeckProps {
   lang: Lang;
   t: Dict;
   figureHref?: (figureId: string) => string;
+  /** The viewer's calendar setting (ADR-060): "both" adds the Hijri period on the cover; "hijri" leads with it. */
+  calendar?: CalendarPref;
 }
 
 /** "1 – 30 November 2026" / "1 – 30 نوفمبر 2026" (Gregorian, Western digits). */
@@ -36,13 +40,19 @@ export function deckPeriod(from: string, to: string, lang: Lang): string {
   return `${fmt(from, full)} – ${fmt(to, full)}`;
 }
 
-export function ReportDeck({ report, commentary, clientName, lang, t, figureHref }: ReportDeckProps) {
+export function ReportDeck({ report, commentary, clientName, lang, t, figureHref, calendar = "gregorian" }: ReportDeckProps) {
   const channels = report.channels.map((c) => c.scope);
   const hasTotal = report.figures.some((f) => f.scope === "total");
   const headScope = hasTotal ? "total" : channels[0] ?? "total";
   const fig = (scope: string, m: MetricId) => report.figures.find((f) => f.scope === scope && f.metric === m);
   const scopeName = (s: string) => SCOPE_LABELS[s]?.[lang] ?? s;
-  const period = deckPeriod(report.period.from, report.period.to, lang);
+  const gregPeriod = (from: string, to: string) => deckPeriod(from, to, lang);
+  const hijri = (from: string, to: string) => hijriPeriod(from, to, lang);
+  // Slide kickers use one calendar; the cover shows the other one too when the viewer wants both.
+  const periodOf = (from: string, to: string) => (calendar === "hijri" ? hijri(from, to) : gregPeriod(from, to));
+  const period = periodOf(report.period.from, report.period.to);
+  const coverSecond = calendar === "both" ? hijri(report.period.from, report.period.to)
+    : calendar === "hijri" ? gregPeriod(report.period.from, report.period.to) : null;
   const allOk = report.channels.length > 0 && report.channels.every((c) => c.reconciliation === "ok");
   const anyDrift = report.channels.some((c) => c.reconciliation === "drift");
   const reconNote = allOk ? t.deckReconOk : anyDrift ? t.deckReconDrift : t.deckReconPartial;
@@ -57,7 +67,7 @@ export function ReportDeck({ report, commentary, clientName, lang, t, figureHref
   const prev = report.comparison;
   const prevFig = (scope: string, m: MetricId) => (scope === "store" ? prev?.store : prev?.figures)?.find((f) => f.scope === scope && f.metric === m);
   const isRoas = (m: MetricId) => m === "roas" || m === "overall_roas";
-  const vsPrev = prev ? ` · ${t.deckVs.replace("{period}", deckPeriod(prev.period.from, prev.period.to, lang))}` : "";
+  const vsPrev = prev ? ` · ${t.deckVs.replace("{period}", periodOf(prev.period.from, prev.period.to))}` : "";
   const prevCampaign = (scope: string) => prev?.campaigns?.find((c) => c.scope === scope);
 
   // A figure's own display text; return on ad spend gets its "×" (the value itself is unchanged).
@@ -105,6 +115,7 @@ export function ReportDeck({ report, commentary, clientName, lang, t, figureHref
             <div className="l2">{t.deckReport}</div>
             <div className="client"><bdi>{clientName}</bdi></div>
             <div className="period">{period}</div>
+            {coverSecond && <div className="period period-alt">{coverSecond}</div>}
           </div>
         </div>
       </section>

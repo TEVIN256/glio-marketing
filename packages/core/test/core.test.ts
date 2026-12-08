@@ -83,3 +83,24 @@ describe("dates (UTC arithmetic)", () => {
     expect(todayIn("Asia/Riyadh", new Date("2026-01-01T22:30:00Z"))).toBe("2026-01-02");
   });
 });
+
+describe("Hijri dates (Umm al-Qura)", () => {
+  it("converts Gregorian dates to the official Saudi calendar, in both languages", async () => {
+    const { hijriDate, hijriDayMonth } = await import("../src/hijri.ts");
+    // Known Umm al-Qura dates: 1 Ramadan 1447 = 18 Feb 2026; 1 Muharram 1448 = 16 Jun 2026.
+    expect(hijriDate("2026-02-18", "en")).toBe("1 Ramadan 1447 AH");
+    expect(hijriDate("2026-06-16", "en")).toBe("1 Muharram 1448 AH");
+    expect(hijriDate("2026-12-08", "ar")).toBe("28 جمادى الآخرة 1448 هـ");
+    expect(hijriDate("2026-12-08", "en")).toBe("28 Jumada II 1448 AH");
+    expect(hijriDayMonth("2026-12-08", "ar")).toBe("28 جمادى الآخرة");
+    expect(hijriDate("2026-12-08T23:59:00Z", "en")).toBe("28 Jumada II 1448 AH"); // only the date part counts
+  });
+
+  it("writes periods compactly", async () => {
+    const { hijriPeriod } = await import("../src/hijri.ts");
+    expect(hijriPeriod("2026-12-08", "2026-12-08", "en")).toBe("28 Jumada II 1448 AH");
+    expect(hijriPeriod("2026-11-11", "2026-12-08", "en")).toBe("1 – 28 Jumada II 1448 AH");
+    expect(hijriPeriod("2026-11-01", "2026-11-30", "ar")).toBe("21 جمادى الأولى – 20 جمادى الآخرة 1448 هـ");
+    expect(hijriPeriod("2026-06-01", "2026-06-30", "en")).toBe("15 Dhuʻl-Hijjah 1447 – 15 Muharram 1448 AH");
+  });
+});

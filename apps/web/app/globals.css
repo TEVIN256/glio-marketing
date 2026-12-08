@@ -567,6 +567,7 @@ a.sidebar-user:hover { color: #fff; text-decoration: underline; }
 .deck-cover-title .l2 { font-size: calc(64 * var(--u)); font-weight: 900; line-height: 1.05; }
 .deck-cover-title .client { margin-top: calc(18 * var(--u)); font-size: calc(26 * var(--u)); font-weight: 800; letter-spacing: calc(1 * var(--u)); text-align: center; text-transform: uppercase; }
 .deck-cover-title .period { margin-top: calc(6 * var(--u)); font-size: calc(18 * var(--u)); font-weight: 500; opacity: .8; text-align: center; }
+.deck-cover-title .period-alt { margin-top: calc(2 * var(--u)); font-size: calc(14 * var(--u)); opacity: .6; }
 .deck-title { margin: 0; font-size: calc(64 * var(--u)); font-weight: 800; letter-spacing: calc(-1 * var(--u)); color: #e6ebf2; line-height: 1.1; }
 .deck-kicker { margin: calc(18 * var(--u)) 0 0; font-size: calc(20 * var(--u)); font-weight: 700; text-transform: uppercase; letter-spacing: calc(.3 * var(--u)); }
 .deck-grid { margin-top: calc(40 * var(--u)); display: grid; grid-template-columns: repeat(3, 1fr); gap: calc(20 * var(--u)); }

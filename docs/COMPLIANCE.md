@@ -56,5 +56,5 @@ What is implemented, and what is not yet. Keep this honest: "planned" means not 
 | Item | Status |
 |---|---|
 | Arabic-first, right-to-left UI | Implemented for login, workspaces, clients, dashboard, reports and figure detail (server-rendered RTL, logical CSS, isolated numbers) |
-| Asia/Riyadh default timezone, Hijri display option | Timezone default implemented; Hijri planned |
+| Asia/Riyadh default timezone, Hijri display option | Implemented: Riyadh time by default; per-person date display (Gregorian, Gregorian with Hijri, or Hijri Umm al-Qura) on the dashboard, pages and report slides (ADR-060). Display only; emails still Gregorian |
 | WCAG AA, keyboard navigation, Arabic screen-reader labels | Partial: AA colour contrast, visible focus outlines, labelled form fields and figure links; no formal audit yet |

@@ -4,7 +4,6 @@ import { PageHeader } from "@/components/app/PageHeader";
 import { clientAccess } from "@/lib/authz";
 import { getDict } from "@/lib/i18n";
 import { type OnboardingItem, fillMessage, summarize } from "@/lib/onboarding";
-import { riyadhDateTime } from "@/lib/sync-status";
 import { runChecksAction, saveOnboardingItem, setOnboardingComplete, startOnboardingAction } from "./actions";
 
 const STATUS_BADGE: Record<string, string> = { not_started: "other", configured: "info", verified: "ok", blocked: "bad", out_of_scope: "other" };
@@ -15,7 +14,7 @@ export default async function OnboardingPage({
 }: { params: Promise<{ ws: string; client: string }>; searchParams: Promise<Record<string, string | undefined>> }) {
   const { ws, client } = await params;
   const q = await searchParams;
-  const { lang, t } = await getDict();
+  const { lang, t, df } = await getDict();
   const access = await clientAccess(ws, client);
   if (!access.client || !access.canGenerate) notFound(); // staff only; client viewers never see it
   const tt = t as Record<string, string>;
@@ -87,10 +86,10 @@ export default async function OnboardingPage({
               {sum.blockingLaunch > 0 && <><strong>{t.onbBlocking.replace("{n}", String(sum.blockingLaunch))}</strong> · </>}
               {fillMessage(t.onbWaitingSummary, Object.fromEntries(Object.entries(sum.waiting).map(([k, v]) => [k, String(v)])))}
             </p>
-            {ob.completed_at && <p className="notice" role="status">{t.onbCompleted.replace("{date}", riyadhDateTime(ob.completed_at))}</p>}
+            {ob.completed_at && <p className="notice" role="status">{t.onbCompleted.replace("{date}", df.dt(ob.completed_at))}</p>}
             {ob.last_scan_at && (
               <p className="fine-print">
-                {t.onbLastScan}: <span className="num">{riyadhDateTime(ob.last_scan_at)}</span>
+                {t.onbLastScan}: <span className="num">{df.dt(ob.last_scan_at)}</span>
                 {scanError && <> · {t.onbScanFailed} <code className="num">{scanError}</code></>}
               </p>
             )}

@@ -18,7 +18,7 @@ When an item is built, move its outcome to `DECISIONS.md` (ADR) and `RUNBOOK.md`
 
 - **Hijri dates (built 2026-12-08, ADR-060, display only; season comparison ADR-061).** Next if asked: Hijri in
   report and approval emails (a per-recipient setting, since emails have no cookie); a per-client choice to send
-  scheduled reports by Hijri month with the same-dates-last-year comparison; the comparison in report emails.
+  scheduled reports by Hijri month with the same-dates-last-year comparison (the comparison is in emails, ADR-062).
 
 - **Onboarding (built 2026-12-05, ADR-049; Excel handover 2026-12-07, ADR-057).** Next if useful: checks for
   GA4 property settings and Merchant Center feed via their APIs (needs extra Google scopes).

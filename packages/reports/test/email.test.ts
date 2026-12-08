@@ -95,6 +95,36 @@ describe("renderReportEmail", () => {
     expect(missing.html).not.toContain("Top campaigns"); // older or single-campaign reports: no campaign section
   });
 
+  it("shows the change vs the stored comparison under each figure, coloured for the advertiser (ADR-062)", () => {
+    const prevPeriod = { from: "2025-12-29", to: "2025-12-31" };
+    const before = buildReport({ period: prevPeriod, channels: [{ ...tiktok, spendMinor: 30000n, clicks: 700n }], total: null, digits: "latn" });
+    const withPrev = { ...report, comparison: { period: prevPeriod, figures: before.figures } };
+    const en = renderReportEmail({ report: withPrev, commentary, clientName: "Test Client A1", lang: "en", contactEmail: "info@example.test" });
+    expect(en.text).toContain("Change compared with the previous period (2025-12-29 to 2025-12-31)");
+    expect(en.html).toContain("Change compared with the previous period (");
+    // Spend 300.00 -> 337.89: +12.6%, neutral (grey); clicks 700 -> 635: -9.3%, bad (red).
+    expect(en.html).toContain('<span style="font-size:12px;color:#56606b">▲ <span dir="ltr" style="unicode-bidi:isolate">12.6%</span></span>');
+    expect(en.html).toContain('<span style="font-size:12px;color:#b42318">▼ <span dir="ltr" style="unicode-bidi:isolate">9.3%</span></span>');
+    expect(en.text).toContain("TikTok - Spend: SAR 337.89 (↑ 12.6%)");
+    expect(en.text).toContain("(↓ 9.3%)");
+    expect(en.html).not.toContain("differ in length");
+
+    // Same Hijri dates last year (ADR-061): named by its Hijri dates; periods of different length are flagged.
+    const hijri = { ...withPrev, comparisonBasis: "hijri_year" as const, comparison: { period: { from: "2025-01-12", to: "2025-01-15" }, figures: before.figures } };
+    const ar = renderReportEmail({ report: hijri, commentary, clientName: "Test Client A1", lang: "ar", contactEmail: "info@example.test" });
+    expect(ar.text).toContain("التغيّر مقارنة مع نفس التواريخ الهجرية من العام الماضي (12 – 15 رجب 1446 هـ)");
+    expect(ar.text).toContain("الفترتان مختلفتان في الطول (3 يومًا مقابل 4 يومًا)");
+
+    // Not synced: says why, no arrows.
+    const missing = renderReportEmail({ report: { ...report, comparisonBasis: "hijri_year", comparisonMissing: "not_synced" }, commentary,
+      clientName: "Test Client A1", lang: "en", contactEmail: "info@example.test" });
+    expect(missing.text).toContain("No comparison with the same Hijri dates last year (12 – 14 Rajab 1446 AH)");
+    expect(missing.html).not.toContain("▲");
+    // Reports made before comparisons existed: nothing about changes at all.
+    const old = renderReportEmail({ report, commentary, clientName: "Test Client A1", lang: "en", contactEmail: "info@example.test" });
+    expect(old.html).not.toMatch(/Change compared|No comparison|▲|▼/);
+  });
+
   it("isolates numbers inside Arabic text", () => {
     const email = renderReportEmail({ report, commentary, clientName: "Test Client A1", lang: "ar", contactEmail: "info@example.test" });
     expect(email.html).toContain('<span dir="ltr" style="unicode-bidi:isolate">337.89</span>');

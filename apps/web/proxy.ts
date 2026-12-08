@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { type NextRequest, NextResponse } from "next/server";
+import { PATH_HEADER } from "./lib/two-step";
 
 /**
  * Runs before every page: refreshes the Supabase session cookie and sends
@@ -17,6 +18,8 @@ export function isPublicPath(pathname: string): boolean {
 }
 
 export async function proxy(request: NextRequest) {
+  // Tell pages which path was asked for, so the two-step code page can send people back (always overwritten here).
+  request.headers.set(PATH_HEADER, (request.nextUrl.pathname + request.nextUrl.search).slice(0, 300));
   let response = NextResponse.next({ request });
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;

@@ -625,3 +625,13 @@ a.deck-kpi:hover { border-color: rgba(150,200,255,.55); background: rgba(255,255
 .deck-delta.neutral { color: #c5d3e6; }
 .deck-kpi.small .deck-delta { font-size: calc(12 * var(--u)); }
 .deck-note { margin: calc(8 * var(--u)) 0 0; font-size: calc(14 * var(--u)); opacity: .7; }
+
+/* Two-step sign-in (ADR-058) */
+.code-input { font-size: 1.4rem; letter-spacing: 0.25em; max-width: 12ch; text-align: center; }
+.two-step-qr { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
+.two-step-qr img { background: #fff; padding: 8px; border-radius: 8px; border: 1px solid var(--line, #e5e7eb); }
+.two-step-key { display: inline-block; font-size: 1rem; letter-spacing: 0.08em; word-break: break-all; max-width: 22ch; }
+.two-step-devices { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+.two-step-devices li { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; flex-wrap: wrap;
+  padding: 12px 0; border-top: 1px solid var(--line, #e5e7eb); }
+.two-step-devices details form { margin-top: 10px; }

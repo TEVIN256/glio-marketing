@@ -516,3 +516,86 @@ describe("store sales (Zid)", () => {
   });
 });
 
+
+describe("two-step sign-in (migration 0027, ADR-058)", () => {
+  let dana: string; // manager in workspace A, two-step on
+  let erin: string; // analyst in workspace A, set-up started but never confirmed
+  const H = (c: string) => c.repeat(64);
+
+  beforeAll(async () => {
+    dana = await db.createUser("dana@example.test");
+    erin = await db.createUser("erin@example.test");
+    await db.as(superuser, async (q) => {
+      await q("insert into memberships (workspace_id, user_id, role) values ($1, $2, 'manager'), ($1, $3, 'analyst')", [wsA, dana, erin]);
+      await q("insert into auth.mfa_factors (user_id, status) values ($1, 'verified'), ($2, 'unverified')", [dana, erin]);
+    });
+  });
+
+  it("every table with row-level security carries the restrictive two-step policy", async () => {
+    const missing = await db.as(superuser, (q) => q(
+      `select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+       where n.nspname = 'public' and c.relkind in ('r', 'p') and c.relrowsecurity
+         and not exists (select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
+                           and p.policyname = 'two_step_required' and p.permissive = 'RESTRICTIVE' and p.cmd = 'ALL'
+                           and 'authenticated' = any (p.roles))`));
+    expect(missing.map((r) => r.relname)).toEqual([]);
+  });
+
+  it("every function signed-in users can call that bypasses row-level security checks the second step, or is harmless", async () => {
+    const rows = await db.as(superuser, (q) => q(
+      `select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+       where n.nspname = 'public' and p.prosecdef and has_function_privilege('authenticated', p.oid, 'execute')
+         and p.prosrc not like '%session_mfa_ok()%' order by 1`));
+    // Read-only helpers whose answers are about the caller (used inside policies, which carry the check),
+    // the invitation preview (needs the secret link), and creating a new, empty workspace.
+    expect(rows.map((r) => r.proname)).toEqual(
+      ["can_see_client", "create_workspace", "has_ws_role", "invitation_preview", "is_member", "session_mfa_ok", "ws_role"]);
+  });
+
+  it("with two-step on, a session without the code reads and writes nothing", async () => {
+    const tables = await db.as(superuser, (q) => q(
+      "select table_name from information_schema.columns where table_schema = 'public' and column_name = 'workspace_id'"));
+    for (const { table_name } of tables) {
+      const seen = await db.as({ kind: "user", id: dana, aal: "aal1" }, async (q) => {
+        try {
+          return (await one(q, `select count(*)::int as n from public.${table_name}`)).n;
+        } catch (e: any) {
+          if (e.code === "42501") return 0;
+          throw e;
+        }
+      });
+      expect({ table: table_name, seen }).toEqual({ table: table_name, seen: 0 });
+    }
+    await expect(db.as({ kind: "user", id: dana, aal: "aal1" }, (q) => q(
+      "insert into clients (workspace_id, name) values ($1, 'Test Client X')", [wsA]))).rejects.toThrow(/row-level security/);
+  });
+
+  it("after the code the same person works normally; a set-up never confirmed changes nothing", async () => {
+    const aal2 = { kind: "user" as const, id: dana, aal: "aal2" as const };
+    expect((await db.as(aal2, (q) => q("select id from clients where workspace_id = $1", [wsA]))).length).toBeGreaterThan(0);
+    expect((await db.as({ kind: "user", id: erin, aal: "aal1" }, (q) => q("select id from clients where workspace_id = $1", [wsA]))).length)
+      .toBeGreaterThan(0);
+    expect(await db.as({ kind: "user", id: erin }, (q) => q("select public.session_mfa_ok() as ok"))).toEqual([{ ok: true }]);
+  });
+
+  it("approving a change and accepting an invitation need the code too", async () => {
+    const [req] = await db.as(user(alice), (q) => q(
+      `insert into approval_requests (workspace_id, client_id, kind, requested_by, ad_account_id, target_type, target_id, payload)
+       select $1, $2, 'campaign.budget', $3, a.id, 'campaign', 'cmp-2fa', '{"budget_minor": "20000"}'
+       from ad_accounts a where a.client_id = $2 returning id`, [wsA, clientA1, alice]));
+    await expect(db.as({ kind: "user", id: dana, aal: "aal1" }, (q) => q("select public.decide_approval($1, true)", [req!.id])))
+      .rejects.toThrow(/two-step sign-in required/);
+    const [d] = await db.as({ kind: "user", id: dana, aal: "aal2" }, (q) => q("select public.decide_approval($1, false) as r", [req!.id]));
+    expect(d!.r).toBe("rejected");
+
+    const newcomer = await db.createUser("newcomer@example.test");
+    await db.as(superuser, (q) => q("insert into auth.mfa_factors (user_id, status) values ($1, 'verified')", [newcomer]));
+    await db.as(user(alice), (q) => q(
+      "insert into invitations (workspace_id, email, role, token_hash, invited_by) values ($1, 'newcomer@example.test', 'analyst', $2, $3)",
+      [wsA, H("f"), alice]));
+    await expect(db.as({ kind: "user", id: newcomer, aal: "aal1" }, (q) => q("select public.accept_invitation($1)", [H("f")])))
+      .rejects.toThrow(/two-step sign-in required/);
+    const [r] = await db.as({ kind: "user", id: newcomer, aal: "aal2" }, (q) => q("select public.accept_invitation($1) as ws", [H("f")]));
+    expect(r!.ws).toBe(wsA);
+  });
+});

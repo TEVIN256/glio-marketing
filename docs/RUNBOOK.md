@@ -129,6 +129,18 @@ Links go to `/auth/confirm?token_hash=…&type=email|recovery`: a page with one 
 
 Owners open **https://www.glioagency.org/diagnostics**. It checks, live and without showing any secret value: required settings present (and the TikTok app id / secret format), the database at the latest migration (tables, functions, policy count `EXPECTED_POLICIES` in `apps/web/lib/system-check.ts`, which must be raised with each migration that adds policies), row-level security on every table, a Vault write → read → delete round trip (what connecting TikTok does), TikTok's API reachable, and failures recorded in the last 7 days (syncs, report emails, approved changes, syncs stuck running). Run it after every deploy that changes settings or migrations, and before connecting a client. Logs it can't see: Vercel → Logs (`daily_job`, `tiktok_*`, `*_failed` events).
 
+## Two-step sign-in (ADR-058)
+
+- Uses Supabase Auth's authenticator-app factor (TOTP), on by default in Supabase projects. If "Turn on two-step sign-in"
+  says it isn't enabled, turn on TOTP in the Supabase dashboard under Authentication, Multi-Factor.
+- **Someone lost every device.** Confirm who they are first: the request must come from the account's own email address,
+  and for an owner or manager, confirm with another owner of the workspace (or by phone with the business). Then remove
+  their factors: Supabase dashboard, Authentication, Users, open the person, delete the MFA factors. If the dashboard
+  doesn't offer it, in the SQL editor:
+  `delete from auth.mfa_factors where user_id = (select id from auth.users where email = 'person@company.com');`
+  They sign in with the password and can set it up again. Note the date and who confirmed it in the support log.
+- A session without the code sees nothing in the database (`session_mfa_ok()`); pages send it to `/login/two-step`.
+
 ## Deleting a workspace or an account
 
 - **Workspace** (owners): Team page → "Delete workspace" → type its name. Deletes every client and all data, members, invitations, settings; TikTok tokens are revoked at TikTok and deleted from Vault. Audit `workspace.deleted` (name and counts) stays. Logs `workspace_deleted` / `workspace_delete_failed`.
@@ -523,6 +535,17 @@ select
   exists (select 1 from information_schema.tables where table_schema = 'public' and table_name = 'client_onboarding') as onboarding_ok, -- expect true
   exists (select 1 from information_schema.tables where table_schema = 'public' and table_name = 'onboarding_items')  as items_ok,      -- expect true
   (select count(*) from pg_policies where schemaname = 'public')                                                       as policies;      -- expect 65
+```
+
+### Diagnostic for 20261208000001_two_step
+
+```sql
+select
+  (select public.session_mfa_ok())                                                                    as check_ok, -- expect true
+  (select count(*) from pg_policies where schemaname = 'public' and policyname = 'two_step_required') as two_step, -- expect 30
+  (select count(*) from pg_proc where proname in ('decide_approval', 'accept_invitation')
+                                  and prosrc like '%session_mfa_ok()%')                                as guarded,  -- expect 2
+  (select count(*) from pg_policies where schemaname = 'public')                                       as policies; -- expect 95
 ```
 
 ## Migration log

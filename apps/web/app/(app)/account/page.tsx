@@ -3,16 +3,23 @@ import { PageHeader } from "@/components/app/PageHeader";
 import { env } from "@/lib/env";
 import { getDict } from "@/lib/i18n";
 import { serverDb } from "@/lib/server-db";
+import { TwoStepSetup } from "@/components/app/TwoStepSetup";
+import { riyadhDateTime } from "@/lib/sync-status";
 import { requireUser } from "@/lib/supabase/server";
+import { MAX_AUTHENTICATORS, verifiedAuthenticators } from "@/lib/two-step";
 import { deleteMyAccount } from "./actions";
+import { removeTwoStepDevice } from "./two-step-actions";
 
-/** The signed-in person's own account: who they are, and deleting the account. */
+/** The signed-in person's own account: who they are, two-step sign-in (ADR-058), and deleting the account. */
 export default async function AccountPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const q = await searchParams;
   const { t } = await getDict();
   const { user } = await requireUser();
   // Server read of this person's own owner rows only (their id comes from the verified session).
   const blockers = await accountDeletionBlockers(serverDb(), user.id);
+  const devices = verifiedAuthenticators(user.factors);
+  const done = { on: t.twoStepEnabled, added: t.twoStepAdded, removed: t.twoStepRemoved, off: t.twoStepTurnedOff }[q.ts ?? ""];
+  const removeError = { format: t.twoStepFormat, code: t.twoStepBadCode, rate: t.twoStepRate, failed: t.twoStepFailed }[q.tse ?? ""];
 
   return (
     <div className="page">
@@ -21,6 +28,51 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
       {q.e === "sole_owner" && <p className="notice error" role="alert">{t.accountSoleOwner}</p>}
       {q.e === "not_configured" && <p className="notice error" role="alert">{t.accountNotConfigured}</p>}
       {q.e === "delete" && <p className="notice error" role="alert">{t.accountDeleteError} {q.code && <code className="num">({q.code})</code>}</p>}
+
+      <section id="two-step" className="card stack" aria-labelledby="two-step-h">
+        <div className="card-head">
+          <h2 id="two-step-h">{t.twoStepTitle}</h2>
+          <span className={`badge ${devices.length ? "ok" : "other"}`}>{devices.length ? t.twoStepOn : t.twoStepOffShort}</span>
+        </div>
+        {done && <p className="notice" role="status">{done}</p>}
+        {removeError && <p className="notice error" role="alert">{removeError}</p>}
+        <p>{t.twoStepIntro}</p>
+        {devices.length === 0 && <p className="muted">{t.twoStepOff}</p>}
+        {devices.length > 0 && (
+          <ul className="two-step-devices">
+            {devices.map((f) => (
+              <li key={f.id}>
+                <div>
+                  <strong><bdi>{f.friendly_name || t.twoStepDefaultDevice}</bdi></strong>
+                  <div className="muted">{t.twoStepAddedOn} <span className="num">{riyadhDateTime(f.created_at)}</span></div>
+                </div>
+                <details>
+                  <summary className="link-button">{t.twoStepRemove}</summary>
+                  <form action={removeTwoStepDevice} className="stack">
+                    <input type="hidden" name="factorId" value={f.id} />
+                    <label htmlFor={`rm-${f.id}`}>{t.twoStepRemoveHint}{devices.length === 1 && <> {t.twoStepRemoveLast}</>}</label>
+                    <input id={`rm-${f.id}`} name="code" type="text" inputMode="numeric" autoComplete="one-time-code" required maxLength={9}
+                      dir="ltr" className="num code-input" />
+                    <div><button type="submit" className="danger">{t.twoStepRemove}</button></div>
+                  </form>
+                </details>
+              </li>
+            ))}
+          </ul>
+        )}
+        {devices.length < MAX_AUTHENTICATORS && (
+          <>
+            {devices.length === 1 && <p className="muted">{t.twoStepBackupHint}</p>}
+            <TwoStepSetup labels={{
+              start: devices.length ? t.twoStepAddBackup : t.twoStepSetUp, deviceName: t.twoStepDeviceName, defaultDevice: t.twoStepDefaultDevice,
+              continue: t.twoStepContinue, scan: t.twoStepScan, key: t.twoStepKey, enterCode: t.twoStepEnterCode, code: t.twoStepCode,
+              confirm: devices.length ? t.twoStepConfirmBackup : t.twoStepConfirm, cancel: t.twoStepCancel, format: t.twoStepFormat,
+              badCode: t.twoStepBadCode, rate: t.twoStepRate, failed: t.twoStepFailed, max: t.twoStepMax, disabled: t.twoStepDisabled,
+              qrAlt: t.twoStepQrAlt,
+            }} />
+          </>
+        )}
+      </section>
 
       <section id="delete-account" className="card stack danger-card" aria-labelledby="delete-account-h">
         <h2 id="delete-account-h">{t.accountDeleteTitle}</h2>

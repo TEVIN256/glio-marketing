@@ -43,7 +43,7 @@ What is implemented, and what is not yet. Keep this honest: "planned" means not 
 | Item | Status |
 |---|---|
 | Email + password sign-up with email confirmation | Implemented (Supabase Auth) |
-| Two-factor authentication for owners | Planned |
+| Two-step sign-in (authenticator app, TOTP) | Implemented (ADR-058), **optional per person**: anyone can turn it on from "Your account", with up to two devices (main and backup). Enforced by the database, not only the pages: a session that hasn't entered the code reads and changes nothing (restrictive policy on every table, checked in approving changes and accepting invitations; tested). Owners and managers see who has it on (Team page). Turning it on, adding/removing a device and turning it off are audited. Lost-device recovery is a manual support step after confirming identity (RUNBOOK). **Not yet required** for owners/managers; recovery codes not offered (Supabase's feature is experimental) |
 | Session cookies refreshed server-side; signed-out users redirected | Implemented |
 
 ## Money

@@ -13,6 +13,10 @@ When an item is built, move its outcome to `DECISIONS.md` (ADR) and `RUNBOOK.md`
 
 ## Later
 
+- **Two-step sign-in (built 2026-12-08, ADR-058, optional per person).** Next: a workspace setting that requires it
+  for owners and managers (they land on "Your account" until it is on); recovery codes once Supabase's
+  `mfa.recoveryCodes` is no longer experimental and is enabled on the project.
+
 - **Onboarding (built 2026-12-05, ADR-049; Excel handover 2026-12-07, ADR-057).** Next if useful: checks for
   GA4 property settings and Merchant Center feed via their APIs (needs extra Google scopes).
 

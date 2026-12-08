@@ -18,7 +18,7 @@ const MIGRATIONS_DIR = join(ROOT, "supabase/migrations");
 const SHIM = join(import.meta.dirname, "supabase-shim.sql");
 
 export type Actor =
-  | { kind: "user"; id: string }
+  | { kind: "user"; id: string; aal?: "aal1" | "aal2" }
   | { kind: "anon" }
   | { kind: "service" }
   | { kind: "superuser" };
@@ -97,7 +97,7 @@ export class TestDb {
       if (actor.kind === "user") {
         await client.query("set local role authenticated");
         await client.query("select set_config('request.jwt.claims', $1, true)", [
-          JSON.stringify({ sub: actor.id, role: "authenticated" }),
+          JSON.stringify({ sub: actor.id, role: "authenticated", ...(actor.aal ? { aal: actor.aal } : {}) }),
         ]);
       } else if (actor.kind === "anon") {
         await client.query("set local role anon");

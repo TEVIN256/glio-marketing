@@ -37,11 +37,15 @@ export default async function TeamPage({
           .eq("workspace_id", ws).order("created_at", { ascending: false }).limit(50)
       : Promise.resolve({ data: [] as Array<{ id: string; email: string; role: string; client_id: string | null; created_at: string; expires_at: string; accepted_at: string | null; revoked_at: string | null }> }),
   ]);
-  // Emails are not readable by users; look up only the members RLS already showed.
+  // Emails and two-step status are not readable by users; look up only the members RLS already showed.
   const ids = (members ?? []).map((m) => m.user_id);
-  const emails = new Map<string, string>(
-    ids.length ? (await serverDb().query("select id, email from auth.users where id = any($1::uuid[])", [ids])).map((r) => [r.id, r.email]) : [],
-  );
+  const people = ids.length
+    ? await serverDb().query(
+      `select u.id, u.email, exists (select 1 from auth.mfa_factors f where f.user_id = u.id and f.status = 'verified') as two_step
+       from auth.users u where u.id = any($1::uuid[])`, [ids])
+    : [];
+  const emails = new Map<string, string>(people.map((r) => [r.id, r.email]));
+  const twoStep = new Map<string, boolean>(people.map((r) => [r.id, Boolean(r.two_step)]));
   const clientName = (id: string | null) => clients?.find((c) => c.id === id)?.name ?? "";
   const roleLabel = (role: string, clientId: string | null) =>
     ({ owner: t.roleOwner, manager: t.roleManager, analyst: t.roleAnalyst, client_viewer: t.roleClientViewer }[role] ?? role)
@@ -111,7 +115,7 @@ export default async function TeamPage({
         {!canSeeTeam && <p className="muted">{t.teamOnlyOwners}</p>}
         <div className="table-wrap">
           <table className="data-table">
-            <thead><tr><th scope="col">{t.email}</th><th scope="col">{t.roleLabel}</th><th scope="col"><span className="sr-only">{t.actions}</span></th></tr></thead>
+            <thead><tr><th scope="col">{t.email}</th><th scope="col">{t.roleLabel}</th>{canSeeTeam && <th scope="col">{t.teamTwoStep}</th>}<th scope="col"><span className="sr-only">{t.actions}</span></th></tr></thead>
             <tbody>
               {(members ?? []).map((m) => (
                 <tr key={m.user_id}>
@@ -120,6 +124,9 @@ export default async function TeamPage({
                     {m.user_id === user.id && <span className="muted"> ({t.requestedByYou})</span>}
                   </th>
                   <td>{roleLabel(m.role, m.client_id)}</td>
+                  {canSeeTeam && (
+                    <td><span className={`badge ${twoStep.get(m.user_id) ? "ok" : "other"}`}>{twoStep.get(m.user_id) ? t.twoStepOn : t.twoStepOffShort}</span></td>
+                  )}
                   <td className="n">
                     {isOwner && m.user_id !== user.id && m.role !== "owner" && (
                       <div className="member-actions">

@@ -25,7 +25,7 @@ export const COMPANY = {
   crNumber: "7042386917" as string | null,
 } as const;
 
-export const POLICY_UPDATED = "2026-12-01";
+export const POLICY_UPDATED = "2026-12-08";
 
 type Section = { heading: string; paragraphs: string[]; bullets?: string[] };
 
@@ -129,7 +129,7 @@ export const site = {
         heading: "البيانات التي نجمعها",
         paragraphs: ["نجمع فقط ما نحتاجه لتقديم الخدمة:"],
         bullets: [
-          "بيانات الحساب: البريد الإلكتروني وكلمة المرور (مشفّرة لدى مزوّد المصادقة).",
+          "بيانات الحساب: البريد الإلكتروني وكلمة المرور (مشفّرة لدى مزوّد المصادقة). وإن فعّلت التحقق بخطوتين: اسم الجهاز الذي تختاره والمفتاح السري لتطبيق المصادقة، ويحفظهما مزوّد المصادقة ولا يظهر المفتاح لأحد بعد الإعداد.",
           "بيانات مساحة العمل: أسماء العملاء وأسماء أعضاء الفريق وصلاحياتهم.",
           "بيانات المنصات الإعلانية التي تربطها بموافقتك: معرّف الحساب الإعلاني واسمه وعملته، وأرقام أداء الحملات (الإنفاق، الظهور، النقرات، التحويلات) وأسماء الحملات.",
           "سجل تدقيق بالإجراءات المهمة داخل المنصة (مثل إنشاء تقرير أو عرض لوحة عميل).",
@@ -193,7 +193,7 @@ export const site = {
       {
         heading: "مدة الاحتفاظ والحذف",
         paragraphs: [
-          "نحتفظ ببيانات العميل (الحسابات الإعلانية المربوطة، والبيانات المتزامنة، والتقارير، وإعدادات الرسائل) ما دام العميل موجودًا في المنصة. يستطيع مالك مساحة العمل حذف العميل أو مساحة العمل كاملة في أي وقت، فتُحذف فورًا كل البيانات ورموز الوصول إلى الحسابات الإعلانية (وتُلغى لدى المنصة). ويستطيع كل مستخدم حذف حسابه من صفحة «حسابك»، فيُحذف بريده وكلمة المرور وعضوياته.",
+          "نحتفظ ببيانات العميل (الحسابات الإعلانية المربوطة، والبيانات المتزامنة، والتقارير، وإعدادات الرسائل) ما دام العميل موجودًا في المنصة. يستطيع مالك مساحة العمل حذف العميل أو مساحة العمل كاملة في أي وقت، فتُحذف فورًا كل البيانات ورموز الوصول إلى الحسابات الإعلانية (وتُلغى لدى المنصة). ويستطيع كل مستخدم حذف حسابه من صفحة «حسابك»، فيُحذف بريده وكلمة المرور وأجهزة التحقق بخطوتين وعضوياته.",
           "تُحذف الدعوات (وفيها البريد الإلكتروني للمدعو) بعد 90 يومًا من قبولها أو إلغائها أو انتهاء صلاحيتها، ويُحذف سجل إرسال التقارير (وفيه بريد المستلم) بعد 24 شهرًا. تبقى قائمة من ألغوا الاشتراك في الرسائل ما دام العميل موجودًا حتى نحترم اختيارهم.",
           "يُحتفظ بسجل التدقيق (من فعل ماذا ومتى) لأغراض الأمان والامتثال ولا يُعدَّل. قد تبقى البيانات المحذوفة في النسخ الاحتياطية لدى مزوّدينا لمدة محدودة حتى تُستبدل.",
         ],
@@ -360,7 +360,7 @@ export const site = {
         heading: "Data we collect",
         paragraphs: ["We collect only what we need to provide the service:"],
         bullets: [
-          "Account data: your email address and password (hashed by our authentication provider).",
+          "Account data: your email address and password (hashed by our authentication provider). If you turn on two-step sign-in: the device name you choose and your authenticator app's secret key, kept by our authentication provider; the key is not shown to anyone after setup.",
           "Workspace data: client names, team members' names and their roles.",
           "Ad platform data you connect with your consent: the ad account ID, name and currency, campaign names, and campaign performance figures (spend, impressions, clicks, conversions).",
           "An audit log of important actions in the platform (such as creating a report or viewing a client dashboard).",
@@ -424,7 +424,7 @@ export const site = {
       {
         heading: "Retention and deletion",
         paragraphs: [
-          "We keep a client's data (connected ad accounts, synced data, reports and email settings) for as long as the client exists in the platform. The workspace owner can delete a client or the whole workspace at any time, which immediately deletes the data and the access tokens for its ad accounts (also revoked at the platform). Every user can delete their own account from the “Your account” page, which deletes their email, password and memberships.",
+          "We keep a client's data (connected ad accounts, synced data, reports and email settings) for as long as the client exists in the platform. The workspace owner can delete a client or the whole workspace at any time, which immediately deletes the data and the access tokens for its ad accounts (also revoked at the platform). Every user can delete their own account from the “Your account” page, which deletes their email, password, two-step sign-in devices and memberships.",
           "Invitations (which contain the invitee's email) are deleted 90 days after they are accepted, cancelled or expire, and the report delivery log (which contains recipients' emails) after 24 months. The list of people who unsubscribed from emails is kept while the client exists, so that their choice is respected.",
           "The audit log (who did what, and when) is kept for security and compliance and is never altered. Deleted data may remain in our providers' backups for a limited time until they are replaced.",
         ],

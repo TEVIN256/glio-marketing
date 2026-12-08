@@ -39,7 +39,24 @@ language sql stable as $$
   )::uuid
 $$;
 
+-- auth.jwt(): the whole claims object, as Supabase defines it (two-step sign-in reads its `aal`).
+create or replace function auth.jwt() returns jsonb
+language sql stable as $$
+  select coalesce(
+    nullif(current_setting('request.jwt.claim', true), ''),
+    nullif(current_setting('request.jwt.claims', true), '')
+  )::jsonb
+$$;
+
+-- The part of Supabase's auth.mfa_factors that two-step sign-in reads (status is an enum there).
+create table if not exists auth.mfa_factors (
+  id      uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  status  text not null check (status in ('unverified', 'verified'))
+);
+
 grant usage on schema auth to anon, authenticated, service_role;
+grant execute on function auth.jwt() to anon, authenticated, service_role;
 grant execute on function auth.uid() to anon, authenticated, service_role;
 grant usage on schema public to anon, authenticated, service_role;
 -- Deliberately NO default privileges: this mirrors a Supabase project with
@@ -50,3 +67,4 @@ grant usage on schema public to anon, authenticated, service_role;
 -- auth.users (e.g. owners' emails for approval notifications). Tests run the
 -- server as service_role, so give it the same read access here.
 grant select on auth.users to service_role;
+grant select on auth.mfa_factors to service_role;

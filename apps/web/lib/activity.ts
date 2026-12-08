@@ -47,6 +47,10 @@ export const ACTIONS: Record<string, { group: ActivityGroup | null; en: string; 
   "workspace.created": A("access", "Created the workspace", "أنشأ مساحة العمل"),
   "workspace.deleted": A("changes", "Deleted the workspace", "حذف مساحة العمل"),
   "member.account_deleted": A("access", "Deleted their GLIO account", "حذف حسابه في GLIO"),
+  "member.two_step_on": A("access", "Turned on two-step sign-in", "فعّل التحقق بخطوتين"),
+  "member.two_step_device_added": A("access", "Added a backup device for two-step sign-in", "أضاف جهازًا احتياطيًا للتحقق بخطوتين"),
+  "member.two_step_device_removed": A("access", "Removed a two-step sign-in device", "أزال جهازًا من التحقق بخطوتين"),
+  "member.two_step_off": A("access", "Turned off two-step sign-in", "أوقف التحقق بخطوتين"),
   "report.unsubscribed": A(null, "A recipient unsubscribed from report emails", "ألغى مستلم اشتراكه في رسائل التقارير"),
   "report.resubscribed": A(null, "A recipient subscribed again", "أعاد مستلم الاشتراك"),
 };

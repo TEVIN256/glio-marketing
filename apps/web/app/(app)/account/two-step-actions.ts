@@ -27,7 +27,7 @@ async function auditMine(supabase: Supabase, userId: string, action: string, met
 
 /** Start adding an authenticator app: drops any half-finished setup, then returns the QR code and setup key to show once. */
 export async function startTwoStepSetup(_prev: SetupState, formData: FormData): Promise<SetupState> {
-  const { supabase, user } = await requireUser();
+  const { supabase, user } = await requireUser({ allowTwoStepSetup: true });
   const { t } = await getDict();
   const verified = verifiedAuthenticators(user.factors);
   if (verified.length >= MAX_AUTHENTICATORS) return { step: "start", error: "max" };
@@ -52,7 +52,7 @@ export async function confirmTwoStepSetup(_prev: ConfirmState, formData: FormDat
   const code = cleanCode(formData.get("code"));
   if (!code) return { error: "format" };
   const factorId = String(formData.get("factorId") ?? "");
-  const { supabase, user } = await requireUser();
+  const { supabase, user } = await requireUser({ allowTwoStepSetup: true });
   const pending = (user.factors ?? []).find((f) => f.id === factorId && f.factor_type === "totp" && f.status === "unverified");
   if (!pending) return { error: "failed" };
 
@@ -72,7 +72,7 @@ export async function removeTwoStepDevice(formData: FormData) {
   const factorId = String(formData.get("factorId") ?? "");
   const code = cleanCode(formData.get("code"));
   if (!code) redirect("/account?tse=format#two-step");
-  const { supabase, user } = await requireUser();
+  const { supabase, user } = await requireUser({ allowTwoStepSetup: true });
   const devices = verifiedAuthenticators(user.factors);
   if (!devices.some((f) => f.id === factorId)) redirect("/account?tse=failed#two-step");
 
@@ -84,6 +84,11 @@ export async function removeTwoStepDevice(formData: FormData) {
   }
   if (!ok) redirect("/account?tse=code#two-step");
 
+  if (devices.length === 1) {
+    // A workspace requires two-step sign-in of this person: keep at least one device (ADR-059).
+    const { data: requiredBy } = await supabase.rpc("two_step_requiring_workspaces");
+    if (((requiredBy ?? []) as unknown[]).length) redirect("/account?tse=required#two-step");
+  }
   const { error } = await supabase.auth.mfa.unenroll({ factorId });
   if (error) {
     console.error(JSON.stringify({ event: "two_step_remove_failed", code: error.code ?? null, status: error.status ?? null }));

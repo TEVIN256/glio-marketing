@@ -140,6 +140,10 @@ Owners open **https://www.glioagency.org/diagnostics**. It checks, live and with
   `delete from auth.mfa_factors where user_id = (select id from auth.users where email = 'person@company.com');`
   They sign in with the password and can set it up again. Note the date and who confirmed it in the support log.
 - A session without the code sees nothing in the database (`session_mfa_ok()`); pages send it to `/login/two-step`.
+- **Required per workspace (ADR-059).** An owner turns on "Require two-step sign-in" on the Team page (they must have
+  it on themselves and have signed in with a code). Owners and managers without it are sent to "Your account" to set
+  it up and see nothing in that workspace until then; analysts and client viewers are unaffected. If the only owner
+  lost every device while it is required, remove their factors as above: they then set it up again before continuing.
 
 ## Deleting a workspace or an account
 
@@ -546,6 +550,17 @@ select
   (select count(*) from pg_proc where proname in ('decide_approval', 'accept_invitation')
                                   and prosrc like '%session_mfa_ok()%')                                as guarded,  -- expect 2
   (select count(*) from pg_policies where schemaname = 'public')                                       as policies; -- expect 95
+```
+
+### Diagnostic for 20261209000001_require_two_step
+
+```sql
+select
+  exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'workspaces'
+                                                     and column_name = 'require_two_step')            as column_ok, -- expect true
+  (select prosrc like '%require_two_step%' from pg_proc where proname = 'ws_role')                      as gate_ok,   -- expect true
+  (select count(*) from pg_proc where proname in ('set_workspace_two_step', 'two_step_requiring_workspaces')) as functions, -- expect 2
+  (select count(*) from pg_policies where schemaname = 'public')                                        as policies;  -- expect 95
 ```
 
 ## Migration log

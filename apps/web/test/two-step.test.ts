@@ -54,7 +54,7 @@ describe("two-step helpers", () => {
 
 // ---- requireUser: the app-side gate ----
 
-const state = { user: null as null | { id: string; email: string; factors: unknown[] }, token: "", path: "/w/ws-1/c/c-1?from=2026-12-01" };
+const state = { user: null as null | { id: string; email: string; factors: unknown[] }, token: "", path: "/w/ws-1/c/c-1?from=2026-12-01", requiredBy: [] as string[], rpcCalls: 0 };
 vi.mock("next/headers", () => ({
   cookies: async () => ({ getAll: () => [], set: () => {} }),
   headers: async () => new Headers({ "x-glio-path": state.path }),
@@ -68,6 +68,10 @@ vi.mock("@supabase/ssr", () => ({
       getUser: async () => ({ data: { user: state.user }, error: state.user ? null : { message: "no session" } }),
       getSession: async () => ({ data: { session: state.token ? { access_token: state.token } : null } }),
     },
+    rpc: async (name: string) => {
+      state.rpcCalls++;
+      return name === "two_step_requiring_workspaces" ? { data: state.requiredBy, error: null } : { data: null, error: { message: "unknown" } };
+    },
   }),
 }));
 
@@ -76,7 +80,7 @@ describe("requireUser", () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL = "https://test.example.test";
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_test";
   });
-  const run = async (opts?: { allowSecondStepPending?: boolean }) => {
+  const run = async (opts?: { allowSecondStepPending?: boolean; allowTwoStepSetup?: boolean }) => {
     const { requireUser } = await import("@/lib/supabase/server");
     try {
       const r = await requireUser(opts);
@@ -106,5 +110,26 @@ describe("requireUser", () => {
     expect(await run({ allowSecondStepPending: true })).toEqual({ ok: true, pending: true });
     state.token = jwt({ sub: "u1", aal: "aal2" });
     expect(await run()).toEqual({ ok: true, pending: false });
+  });
+
+  it("sends owners and managers of a workspace that requires it to set it up; the account page stays open to them", async () => {
+    state.user = { id: "u2", email: "m@example.test", factors: [] };
+    state.token = jwt({ sub: "u2", aal: "aal1" });
+    state.requiredBy = ["Test Agency 2FA"];
+    expect(await run()).toEqual({ redirect: "/account?ts=required#two-step" });
+    const { requireUser } = await import("@/lib/supabase/server");
+    expect((await requireUser({ allowTwoStepSetup: true })).requiredBy).toEqual(["Test Agency 2FA"]);
+    state.requiredBy = [];
+    expect(await run()).toEqual({ ok: true, pending: false });
+  });
+
+  it("doesn't ask the database again once the session has the code", async () => {
+    state.user = { id: "u1", email: "a@example.test", factors: [totp("a", "verified")] };
+    state.token = jwt({ sub: "u1", aal: "aal2" });
+    state.requiredBy = ["Test Agency 2FA"];
+    state.rpcCalls = 0;
+    expect(await run()).toEqual({ ok: true, pending: false });
+    expect(state.rpcCalls).toBe(0);
+    state.requiredBy = [];
   });
 });

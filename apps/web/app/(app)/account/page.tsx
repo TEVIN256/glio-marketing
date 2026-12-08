@@ -13,13 +13,13 @@ import { removeTwoStepDevice } from "./two-step-actions";
 /** The signed-in person's own account: who they are, two-step sign-in (ADR-058), and deleting the account. */
 export default async function AccountPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const q = await searchParams;
-  const { t } = await getDict();
-  const { user } = await requireUser();
+  const { lang, t } = await getDict();
+  const { user, requiredBy } = await requireUser({ allowTwoStepSetup: true });
   // Server read of this person's own owner rows only (their id comes from the verified session).
   const blockers = await accountDeletionBlockers(serverDb(), user.id);
   const devices = verifiedAuthenticators(user.factors);
   const done = { on: t.twoStepEnabled, added: t.twoStepAdded, removed: t.twoStepRemoved, off: t.twoStepTurnedOff }[q.ts ?? ""];
-  const removeError = { format: t.twoStepFormat, code: t.twoStepBadCode, rate: t.twoStepRate, failed: t.twoStepFailed }[q.tse ?? ""];
+  const removeError = { format: t.twoStepFormat, code: t.twoStepBadCode, rate: t.twoStepRate, failed: t.twoStepFailed, required: t.twoStepKeepOne }[q.tse ?? ""];
 
   return (
     <div className="page">
@@ -35,6 +35,9 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
           <span className={`badge ${devices.length ? "ok" : "other"}`}>{devices.length ? t.twoStepOn : t.twoStepOffShort}</span>
         </div>
         {done && <p className="notice" role="status">{done}</p>}
+        {requiredBy.length > 0 && devices.length === 0 && (
+          <p className="notice warn" role="alert">{t.twoStepRequiredBy.replace("{workspaces}", requiredBy.join(lang === "ar" ? "، " : ", "))}</p>
+        )}
         {removeError && <p className="notice error" role="alert">{removeError}</p>}
         <p>{t.twoStepIntro}</p>
         {devices.length === 0 && <p className="muted">{t.twoStepOff}</p>}

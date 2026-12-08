@@ -23,7 +23,7 @@ const EXPECTED_TABLES = [
   "client_guardrails", "notification_settings", "invitations", "suggestion_settings", "report_shares", "report_unsubscribes", "pending_ad_connections", "metric_intraday", "client_economics",
   "store_connections", "store_credentials", "store_payloads", "store_sales_daily", "client_onboarding", "onboarding_items",
 ];
-const EXPECTED_FUNCTIONS = ["decide_approval", "accept_invitation", "invitation_preview", "purge_expired_data", "session_mfa_ok"]; // session_mfa_ok: 0027
+const EXPECTED_FUNCTIONS = ["decide_approval", "accept_invitation", "invitation_preview", "purge_expired_data", "session_mfa_ok", "set_workspace_two_step"]; // 0027, 0028
 /** Columns added to existing tables by later migrations (the code writes them; a missing one breaks syncs or emails). */
 const EXPECTED_COLUMNS: Array<[string, string]> = [
   ["report_deliveries", "unsubscribe_token_hash"], // 0012
@@ -33,6 +33,7 @@ const EXPECTED_COLUMNS: Array<[string, string]> = [
   ["client_economics", "value_sources"], // 0019
   ["ad_account_credentials", "expiry_notified_at"], // 0024
   ["pending_ad_connections", "token_expires_at"], // 0024
+  ["workspaces", "require_two_step"], // 0028
 ];
 /** Foreign keys to auth.users that must be gone after migration 0018 (they would block account deletion). */
 const FORBIDDEN_FKS = ["report_snapshots_created_by_fkey", "report_deliveries_sent_by_fkey", "invitations_invited_by_fkey"];

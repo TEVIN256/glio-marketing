@@ -7,7 +7,7 @@ import { getDict } from "@/lib/i18n";
 import { INVITE_LINK_COOKIE } from "@/lib/invite-token";
 import { serverDb } from "@/lib/server-db";
 import { requireUser } from "@/lib/supabase/server";
-import { changeRole, inviteMember, removeMember, revokeInvite, deleteWorkspace } from "./actions";
+import { changeRole, inviteMember, removeMember, revokeInvite, deleteWorkspace, setTwoStepRequirement } from "./actions";
 
 const fmt = (iso: string) => riyadhDateTime(iso);
 
@@ -18,10 +18,10 @@ export default async function TeamPage({
   const { ws } = await params;
   const q = await searchParams;
   const { lang, t } = await getDict();
-  const { supabase, user } = await requireUser();
+  const { supabase, user, aal } = await requireUser();
 
   const [{ data: workspace }, { data: me }] = await Promise.all([
-    supabase.from("workspaces").select("id, name").eq("id", ws).maybeSingle(),
+    supabase.from("workspaces").select("id, name, require_two_step").eq("id", ws).maybeSingle(),
     supabase.from("memberships").select("role").eq("workspace_id", ws).eq("user_id", user.id).maybeSingle(),
   ]);
   if (!workspace || !me) notFound();
@@ -62,6 +62,12 @@ export default async function TeamPage({
     </>
   );
 
+  const done: Record<string, string> = {
+    revoked: t.doneRevoked, role: t.doneRole, removed: t.doneRemoved, two_step_on: t.teamTwoStepNowRequired, two_step_off: t.teamTwoStepNowOptional,
+  };
+  // Owners and managers who would be sent to set it up (emails are only shown to owners and managers).
+  const leadersWithout = (members ?? []).filter((m) => (m.role === "owner" || m.role === "manager") && !twoStep.get(m.user_id)).length;
+
   return (
     <div className="page">
       <PageHeader crumbs={[{ href: "/app", label: t.workspaces }, { href: `/w/${ws}`, label: workspace.name }]} title={t.teamTitle} subtitle={t.teamSub} />
@@ -83,9 +89,9 @@ export default async function TeamPage({
           )}
         </div>
       )}
-      {q.done && { revoked: t.doneRevoked, role: t.doneRole, removed: t.doneRemoved }[q.done] && (
-        <p className="notice" role="status">{{ revoked: t.doneRevoked, role: t.doneRole, removed: t.doneRemoved }[q.done]}</p>
-      )}
+      {q.e === "two_step_aal" && <p className="notice error" role="alert">{t.teamTwoStepNeedOwn}</p>}
+      {q.e === "two_step" && <p className="notice error" role="alert">{t.twoStepFailed}</p>}
+      {q.done && done[q.done] && <p className="notice" role="status">{done[q.done]}</p>}
 
       {isOwner && (
         <section className="card stack" aria-labelledby="invite-h">
@@ -182,6 +188,32 @@ export default async function TeamPage({
               </tbody>
             </table>
           </div>
+        </section>
+      )}
+
+      {isOwner && (
+        <section id="security" className="card stack" aria-labelledby="security-h">
+          <div className="card-head">
+            <h2 id="security-h">{t.teamTwoStepRequireTitle}</h2>
+            <span className={`badge ${workspace.require_two_step ? "ok" : "other"}`}>
+              {workspace.require_two_step ? t.teamTwoStepRequired : t.teamTwoStepOptional}
+            </span>
+          </div>
+          <p>{t.teamTwoStepRequireText}</p>
+          {!workspace.require_two_step && leadersWithout > 0 && (
+            <p className="notice warn">{t.teamTwoStepWithout.replace("{n}", String(leadersWithout))}</p>
+          )}
+          {aal === "aal2" ? (
+            <form action={setTwoStepRequirement}>
+              <input type="hidden" name="ws" value={ws} />
+              <input type="hidden" name="required" value={workspace.require_two_step ? "0" : "1"} />
+              <button type="submit" className={workspace.require_two_step ? "secondary" : undefined}>
+                {workspace.require_two_step ? t.teamTwoStepStopRequiring : t.teamTwoStepRequire}
+              </button>
+            </form>
+          ) : (
+            <p className="muted">{t.teamTwoStepNeedOwn} <a href="/account#two-step">{t.accountTitle}</a></p>
+          )}
         </section>
       )}
 

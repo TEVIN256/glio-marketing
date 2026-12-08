@@ -45,6 +45,8 @@ export const ACTIONS: Record<string, { group: ActivityGroup | null; en: string; 
   "member.role_changed": A("access", "Changed a member's role", "غيّر دور عضو"),
   "member.removed": A("access", "Removed a member", "أزال عضوًا"),
   "workspace.created": A("access", "Created the workspace", "أنشأ مساحة العمل"),
+  "workspace.two_step_required": A("access", "Required two-step sign-in for owners and managers", "ألزم المالكين والمديرين بالتحقق بخطوتين"),
+  "workspace.two_step_optional": A("access", "Stopped requiring two-step sign-in", "أوقف إلزام التحقق بخطوتين"),
   "workspace.deleted": A("changes", "Deleted the workspace", "حذف مساحة العمل"),
   "member.account_deleted": A("access", "Deleted their GLIO account", "حذف حسابه في GLIO"),
   "member.two_step_on": A("access", "Turned on two-step sign-in", "فعّل التحقق بخطوتين"),

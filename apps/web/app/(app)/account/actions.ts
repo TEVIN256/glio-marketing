@@ -14,7 +14,7 @@ import { requireUser } from "@/lib/supabase/server";
  * Their memberships go with it; past actions keep their bare id ("former member").
  */
 export async function deleteMyAccount(formData: FormData) {
-  const { supabase, user } = await requireUser();
+  const { supabase, user } = await requireUser({ allowTwoStepSetup: true });
   if (!env.accountDeletionConfigured()) redirect("/account?e=not_configured");
   if (String(formData.get("confirm") ?? "").trim().toLowerCase() !== (user.email ?? "").toLowerCase()) redirect("/account?e=confirm");
 

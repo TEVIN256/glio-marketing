@@ -547,9 +547,11 @@ describe("two-step sign-in (migration 0027, ADR-058)", () => {
        where n.nspname = 'public' and p.prosecdef and has_function_privilege('authenticated', p.oid, 'execute')
          and p.prosrc not like '%session_mfa_ok()%' order by 1`));
     // Read-only helpers whose answers are about the caller (used inside policies, which carry the check),
-    // the invitation preview (needs the secret link), and creating a new, empty workspace.
+    // the invitation preview (needs the secret link), creating a new, empty workspace, and the names of the
+    // caller's own workspaces that require two-step sign-in of them.
     expect(rows.map((r) => r.proname)).toEqual(
-      ["can_see_client", "create_workspace", "has_ws_role", "invitation_preview", "is_member", "session_mfa_ok", "ws_role"]);
+      ["can_see_client", "create_workspace", "has_ws_role", "invitation_preview", "is_member", "session_mfa_ok",
+        "two_step_requiring_workspaces", "ws_role"]);
   });
 
   it("with two-step on, a session without the code reads and writes nothing", async () => {
@@ -597,5 +599,63 @@ describe("two-step sign-in (migration 0027, ADR-058)", () => {
       .rejects.toThrow(/two-step sign-in required/);
     const [r] = await db.as({ kind: "user", id: newcomer, aal: "aal2" }, (q) => q("select public.accept_invitation($1) as ws", [H("f")]));
     expect(r!.ws).toBe(wsA);
+  });
+});
+
+describe("workspaces that require two-step sign-in (migration 0028, ADR-059)", () => {
+  let olga: string; // owner, two-step on
+  let max: string; // manager, no two-step
+  let ana: string; // analyst, no two-step
+  let ws: string;
+  const as = (id: string, aal?: "aal1" | "aal2") => ({ kind: "user" as const, id, ...(aal ? { aal } : {}) });
+
+  beforeAll(async () => {
+    olga = await db.createUser("olga@example.test");
+    max = await db.createUser("max@example.test");
+    ana = await db.createUser("ana@example.test");
+    ws = (await db.as(user(olga), (q) => one(q, "select public.create_workspace('Test Agency 2FA', 'agency') as id"))).id;
+    await db.as(superuser, async (q) => {
+      await q("insert into memberships (workspace_id, user_id, role) values ($1, $2, 'manager'), ($1, $3, 'analyst')", [ws, max, ana]);
+      await q("insert into clients (workspace_id, name) values ($1, 'Test Client 2FA')", [ws]);
+      await q("insert into auth.mfa_factors (user_id, status) values ($1, 'verified')", [olga]);
+    });
+  });
+
+  const clientsSeen = (id: string, aal?: "aal1" | "aal2") =>
+    db.as(as(id, aal), async (q) => (await q("select id from clients where workspace_id = $1", [ws])).length);
+
+  it("only an owner who signed in with a code can change it, and it is audited; the column can't be updated directly", async () => {
+    await expect(db.as(as(olga, "aal1"), (q) => q("select public.set_workspace_two_step($1, true)", [ws]))).rejects.toThrow(/two-step/);
+    await expect(db.as(as(max, "aal2"), (q) => q("select public.set_workspace_two_step($1, true)", [ws]))).rejects.toThrow(/only owners/);
+    await expect(db.as(as(olga, "aal2"), (q) => q("update workspaces set require_two_step = true where id = $1", [ws])))
+      .rejects.toThrow(/permission denied/);
+    await db.as(as(olga, "aal2"), (q) => q("update workspaces set name = 'Test Agency 2FA' where id = $1", [ws])); // other columns as before
+    await db.as(as(olga, "aal2"), (q) => q("select public.set_workspace_two_step($1, true)", [ws]));
+    await db.as(as(olga, "aal2"), (q) => q("select public.set_workspace_two_step($1, true)", [ws])); // no change, no entry
+    const audit = await db.as(superuser, (q) => q("select action from audit_log where workspace_id = $1 and action like 'workspace.two_step%'", [ws]));
+    expect(audit.map((a) => a.action)).toEqual(["workspace.two_step_required"]);
+  });
+
+  it("owners and managers without a code see nothing there, not even their own role; analysts are unaffected", async () => {
+    expect(await clientsSeen(max, "aal1")).toBe(0);
+    expect(await db.as(as(max, "aal1"), (q) => q("select role from memberships where user_id = $1", [max]))).toEqual([]);
+    expect(await db.as(as(max, "aal1"), (q) => q("select id from workspaces where id = $1", [ws]))).toEqual([]);
+    await expect(db.as(as(max, "aal1"), (q) => q("insert into clients (workspace_id, name) values ($1, 'Test Client X')", [ws])))
+      .rejects.toThrow(/row-level security/);
+    expect(await clientsSeen(ana, "aal1")).toBe(1);
+    expect(await clientsSeen(max, "aal2")).toBe(1); // after setting it up and entering a code
+    expect(await clientsSeen(olga, "aal2")).toBe(1);
+  });
+
+  it("tells owners and managers which of their workspaces require it", async () => {
+    expect(await db.as(as(max, "aal1"), (q) => q("select * from public.two_step_requiring_workspaces() as name"))).toEqual([{ name: "Test Agency 2FA" }]);
+    expect(await db.as(as(ana, "aal1"), (q) => q("select * from public.two_step_requiring_workspaces() as name"))).toEqual([]);
+    await expect(db.as(anon, (q) => q("select * from public.two_step_requiring_workspaces()"))).rejects.toThrow(/permission denied/);
+  });
+
+  it("turning it off gives access back", async () => {
+    await db.as(as(olga, "aal2"), (q) => q("select public.set_workspace_two_step($1, false)", [ws]));
+    expect(await clientsSeen(max, "aal1")).toBe(1);
+    expect(await db.as(as(max, "aal1"), (q) => q("select * from public.two_step_requiring_workspaces()"))).toEqual([]);
   });
 });

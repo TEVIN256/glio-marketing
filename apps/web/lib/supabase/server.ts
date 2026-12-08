@@ -30,18 +30,27 @@ export async function supabaseAsUser() {
  * The signed-in user, or a redirect to the login page. Someone with two-step sign-in on (ADR-058) whose session hasn't
  * entered the code yet goes to the code page first, then back here. Every page, server action and route that shows
  * or changes data calls this (directly or through clientAccess) before using the server connection.
- * `allowSecondStepPending` is only for the code page itself.
+ * Owners and managers of a workspace that requires two-step sign-in (ADR-059) but who haven't entered a code go to
+ * "Your account" to set it up; `requiredBy` lists those workspaces.
+ * `allowSecondStepPending` is only for the code page itself; `allowTwoStepSetup` only for the account page and its actions.
  */
-export async function requireUser(opts: { allowSecondStepPending?: boolean } = {}) {
+export async function requireUser(opts: { allowSecondStepPending?: boolean; allowTwoStepSetup?: boolean } = {}) {
   const supabase = await supabaseAsUser();
   const { data, error } = await supabase.auth.getUser();
   if (error || !data.user) redirect("/login");
-  const secondStepPending = needsSecondStep(data.user.factors, await sessionAal(supabase));
+  const aal = await sessionAal(supabase);
+  const secondStepPending = needsSecondStep(data.user.factors, aal);
   if (secondStepPending && !opts.allowSecondStepPending) {
     const path = safeNext((await headers()).get(PATH_HEADER), "");
     redirect(path && path !== "/app" ? `/login/two-step?next=${encodeURIComponent(path)}` : "/login/two-step");
   }
-  return { supabase, user: data.user, secondStepPending };
+  let requiredBy: string[] = [];
+  if (aal !== "aal2" && !secondStepPending) {
+    const { data: names } = await supabase.rpc("two_step_requiring_workspaces");
+    requiredBy = ((names ?? []) as unknown[]).map(String);
+    if (requiredBy.length && !opts.allowTwoStepSetup) redirect("/account?ts=required#two-step");
+  }
+  return { supabase, user: data.user, secondStepPending, aal, requiredBy };
 }
 
 /** The level of the session's access token (the one getUser has just accepted). */

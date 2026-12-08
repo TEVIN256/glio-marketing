@@ -158,3 +158,19 @@ export async function deleteWorkspace(formData: FormData) {
   if (failure) redirect(`/w/${ws}/team?e=ws_delete&code=${encodeURIComponent(failure)}#delete-ws`);
   redirect("/app?ws_deleted=1");
 }
+
+/**
+ * Require two-step sign-in for the workspace's owners and managers, or stop requiring it (ADR-059). The database
+ * function checks the caller is an owner who signed in with a code, and audits the change.
+ */
+export async function setTwoStepRequirement(formData: FormData) {
+  const ws = String(formData.get("ws") ?? "");
+  const { supabase } = await ownerOf(ws);
+  const required = formData.get("required") === "1";
+  const { error } = await supabase.rpc("set_workspace_two_step", { p_ws: ws, p_required: required });
+  if (error) {
+    console.error(JSON.stringify({ event: "two_step_requirement_failed", code: error.code ?? null }));
+    redirect(`/w/${ws}/team?e=${error.code === "42501" ? "two_step_aal" : "two_step"}#security`);
+  }
+  redirect(`/w/${ws}/team?done=${required ? "two_step_on" : "two_step_off"}#security`);
+}

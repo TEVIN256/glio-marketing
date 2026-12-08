@@ -1,7 +1,7 @@
 import { type Figure, METRIC_ORDER, type MetricId, type ReportModel, SCOPE_LABELS, metricLabel } from "@glio/reports";
 import type { Dict, Lang } from "@/lib/i18n";
 import { figureDelta } from "@/lib/delta";
-import { hijriPeriod } from "@glio/core";
+import { daysInclusive, hijriPeriod, sameHijriDatesYearBefore } from "@glio/core";
 import type { CalendarPref } from "@/lib/dates";
 import { isolateNumbers } from "./ReportView";
 
@@ -67,7 +67,15 @@ export function ReportDeck({ report, commentary, clientName, lang, t, figureHref
   const prev = report.comparison;
   const prevFig = (scope: string, m: MetricId) => (scope === "store" ? prev?.store : prev?.figures)?.find((f) => f.scope === scope && f.metric === m);
   const isRoas = (m: MetricId) => m === "roas" || m === "overall_roas";
-  const vsPrev = prev ? ` · ${t.deckVs.replace("{period}", periodOf(prev.period.from, prev.period.to))}` : "";
+  // Same Hijri dates last year (ADR-061): named by its Hijri dates whatever the viewer's calendar, since that is what it means.
+  const hijriYear = report.comparisonBasis === "hijri_year";
+  const vsPrev = !prev ? ""
+    : hijriYear ? ` · ${t.deckVsHijriYear.replace("{period}", hijri(prev.period.from, prev.period.to))}`
+    : ` · ${t.deckVs.replace("{period}", periodOf(prev.period.from, prev.period.to))}`;
+  const missingHijri = hijriYear ? sameHijriDatesYearBefore(report.period.from, report.period.to) : null;
+  // Hijri months have 29 or 30 days, so the two periods can differ by a day: say so rather than adjust totals.
+  const lenNow = daysInclusive(report.period.from, report.period.to);
+  const lenPrev = prev ? daysInclusive(prev.period.from, prev.period.to) : lenNow;
   const prevCampaign = (scope: string) => prev?.campaigns?.find((c) => c.scope === scope);
 
   // A figure's own display text; return on ad spend gets its "×" (the value itself is unchanged).
@@ -124,7 +132,12 @@ export function ReportDeck({ report, commentary, clientName, lang, t, figureHref
         <div className="deck-inner">
           <h2 id="deck-results" className="deck-title">{t.deckResults}</h2>
           <p className="deck-kicker">{scopeName(headScope)} · {period}{vsPrev}</p>
-          {report.comparisonMissing === "not_synced" && <p className="deck-note">{t.deckNoComparison}</p>}
+          {report.comparisonMissing === "not_synced" && (
+            <p className="deck-note">{missingHijri ? t.deckNoComparisonHijri.replace("{period}", hijri(missingHijri.from, missingHijri.to)) : t.deckNoComparison}</p>
+          )}
+          {prev && lenPrev !== lenNow && (
+            <p className="deck-note">{t.deckDaysDiffer.replace("{a}", String(lenNow)).replace("{b}", String(lenPrev))}</p>
+          )}
           {report.storeMissing && (
             <p className="deck-note">
               {t.deckStoreMissing.replace("{days}", String(report.storeMissing.daysWithData)).replace("{total}", String(report.storeMissing.periodDays))}

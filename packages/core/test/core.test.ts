@@ -103,4 +103,25 @@ describe("Hijri dates (Umm al-Qura)", () => {
     expect(hijriPeriod("2026-11-01", "2026-11-30", "ar")).toBe("21 جمادى الأولى – 20 جمادى الآخرة 1448 هـ");
     expect(hijriPeriod("2026-06-01", "2026-06-30", "en")).toBe("15 Dhuʻl-Hijjah 1447 – 15 Muharram 1448 AH");
   });
+  it("converts Hijri months to Gregorian days and finds the same Hijri dates a year earlier", async () => {
+    const { gregorianOfHijri, hijriMonthName, hijriMonthRange, hijriYmd, sameHijriDatesYearBefore } = await import("../src/hijri.ts");
+    expect(hijriYmd("2026-12-08")).toEqual({ y: 1448, m: 6, d: 28 });
+    expect(gregorianOfHijri(1448, 6, 28)).toBe("2026-12-08");
+    expect(gregorianOfHijri(1446, 9, 30)).toBeNull(); // Ramadan 1446 had 29 days
+    expect(gregorianOfHijri(1447, 13, 1)).toBeNull();
+    expect(hijriMonthRange(1446, 9)).toEqual({ from: "2025-03-01", to: "2025-03-29" });
+    expect(hijriMonthRange(1447, 9)).toEqual({ from: "2026-02-18", to: "2026-03-19" });
+    expect(hijriMonthRange(1447, 12)).toEqual({ from: "2026-05-18", to: "2026-06-15" });
+    expect(hijriMonthName(1447, 9, "en")).toBe("Ramadan 1447 AH");
+    expect(hijriMonthName(1447, 9, "ar")).toBe("رمضان 1447 هـ");
+    // Whole Ramadan 1447 (30 days) -> whole Ramadan 1446 (29 days): the last day maps to the last day.
+    expect(sameHijriDatesYearBefore("2026-02-18", "2026-03-19")).toEqual({ from: "2025-03-01", to: "2025-03-29" });
+    // Ordinary dates move by one Hijri year (about 354 days).
+    expect(sameHijriDatesYearBefore("2026-11-01", "2026-11-30")).toEqual({ from: "2025-11-12", to: "2025-12-11" });
+    // Every day for 13 years converts back exactly.
+    for (let d = "2019-01-01"; d < "2032-01-01"; d = new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)) {
+      const h = hijriYmd(d);
+      expect(gregorianOfHijri(h.y, h.m, h.d)).toBe(d);
+    }
+  });
 });

@@ -60,8 +60,8 @@ export interface ReportModel {
   /** Which sales count as purchase value (website / app / shop). Absent in reports made before 2026-11-27 = website. */
   valueSources?: string[];
   /**
-   * The equal-length period just before, built the same way, for "vs previous period" (ADR-051). Present only
-   * when GLIO's sync history covers that whole period; reports made before 2026-12-06 have neither field.
+   * The comparison period (by default the equal-length period just before; see `comparisonBasis`), built the same
+   * way, for "vs previous period" (ADR-051). Present only when GLIO's sync history covers that whole period; reports made before 2026-12-06 have neither field.
    */
   comparison?: {
     period: { from: string; to: string };
@@ -73,6 +73,11 @@ export interface ReportModel {
   };
   /** Why a report made since 2026-12-06 has no comparison: GLIO hasn't synced the whole previous period. */
   comparisonMissing?: "not_synced";
+  /**
+   * What the comparison is against (ADR-061). Absent = the equal-length period just before. "hijri_year" = the
+   * same Hijri dates one Hijri year earlier (Ramadan 1447 vs Ramadan 1446), set whether or not that was synced.
+   */
+  comparisonBasis?: "hijri_year";
   /**
    * Top campaigns by spend (ADR-052, reports made since 2026-12-07): `count` campaigns spent in the period, `top`
    * lists the highest-spending ones. Their figures are built like the channel figures (scope

@@ -115,6 +115,25 @@ describe("report deck", () => {
     expect(missing).not.toContain("deck-delta");
   });
 
+  it("compares Ramadan with last Ramadan by its Hijri dates, and says when the periods differ in length or weren't synced", () => {
+    const ramadan = { from: "2026-02-18", to: "2026-03-19" }; // Ramadan 1447: 30 days
+    const lastRamadan = { from: "2025-03-01", to: "2025-03-29" }; // Ramadan 1446: 29 days
+    const cur = buildReport({ period: ramadan, channels: [tiktok], total: null, digits: "latn" });
+    const prevFigs = buildReport({ period: lastRamadan, channels: [ch("tiktok", 2_000_000n, 20_000_000n, 2000n, 70_000n, 2_000_000n)], total: null, digits: "latn" }).figures;
+    const html = renderToStaticMarkup(<ReportDeck report={{ ...cur, comparisonBasis: "hijri_year", comparison: { period: lastRamadan, figures: prevFigs } }}
+      commentary={commentary} clientName="Test Client A1" lang="en" t={dict.en} />);
+    expect(html).toContain("vs the same Hijri dates last year (1 – 29 Ramadan 1446 AH)");
+    expect(html).toContain("The periods differ in length (30 vs 29 days); totals aren&#x27;t adjusted.");
+    expect(html).toContain("18 February – 19 March 2026"); // the viewer's calendar for this period
+    const missing = renderToStaticMarkup(<ReportDeck report={{ ...cur, comparisonBasis: "hijri_year", comparisonMissing: "not_synced" }}
+      commentary={commentary} clientName="Test Client A1" lang="ar" t={dict.ar} />);
+    expect(missing).toContain("لا توجد مقارنة بنفس التواريخ الهجرية من العام الماضي (1 – 29 رمضان 1446 هـ)");
+    expect(missing).not.toContain("مختلفتان في الطول");
+    // An ordinary report never mentions length (the previous period always has the same number of days).
+    const plain = renderToStaticMarkup(<ReportDeck report={report} commentary={commentary} clientName="Test Client A1" lang="en" t={dict.en} />);
+    expect(plain).not.toContain("differ in length");
+  });
+
   it("lists the top campaigns by spend with their change, links and how many campaigns there were", () => {
     const prev = buildReport({ period: { from: "2026-10-02", to: "2026-10-31" }, channels: [tiktok, snap], total, digits: "latn" });
     const withCamps = { ...report, campaigns, comparison: { period: prev.period, figures: prev.figures, campaigns: prevCampaigns } };

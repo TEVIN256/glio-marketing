@@ -24,6 +24,7 @@ export async function generateReport(formData: FormData) {
   const client = String(formData.get("client"));
   const from = String(formData.get("from"));
   const to = String(formData.get("to"));
+  const compare = formData.get("compare") === "hijri_year" ? "hijri_year" : "previous";
   const base = `/w/${ws}/c/${client}`;
   if (!ISO.test(from) || !ISO.test(to) || to < from) redirect(`${base}?e=period`);
   // Reports cover finished days only (Riyadh): no period ending today or later.
@@ -37,7 +38,7 @@ export async function generateReport(formData: FormData) {
   try {
     const result = await createReportSnapshot(
       { db: serverDb(), model: env.anthropicConfigured() ? new ClaudeCommentaryModel() : null },
-      { clientId: client, dateFrom: from, dateTo: to, createdBy: access.user.id },
+      { clientId: client, dateFrom: from, dateTo: to, createdBy: access.user.id, compare },
     );
     snapshotId = result.snapshotId;
   } catch (err) {
@@ -149,7 +150,10 @@ export async function syncTikTok(formData: FormData) {
     console.error(JSON.stringify({ event: "tiktok_sync_failed", client, code: d.code, error: d.message }));
   }
   // redirect() must be called outside try/catch.
-  redirect(failure ? `${base}?e=sync&code=${encodeURIComponent(failure)}` : `${base}?from=${from}&to=${to}&tt=synced`);
+  // Back to the view the sync was started from (e.g. syncing last year's Hijri dates for a comparison), same page only.
+  const back = String(formData.get("back") ?? "");
+  const view = back.startsWith(`${base}?`) && !/[\r\n#\\]/.test(back) ? back : `${base}?from=${from}&to=${to}`;
+  redirect(failure ? `${base}?e=sync&code=${encodeURIComponent(failure)}` : `${view}&tt=synced`);
 }
 
 /** Save who receives this client's report and how often (owners/managers; enforced by RLS too). */

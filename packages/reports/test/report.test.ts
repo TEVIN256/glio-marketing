@@ -4,7 +4,7 @@ import { TestDb, service, superuser, user } from "@glio/db/test-harness";
 import { type FetchLike, TikTokConnector } from "@glio/connectors";
 import { InMemorySecretStore, type SqlExecutor, reconcile, runSync } from "@glio/sync";
 import { PAGE_1, PAGE_2, tiktokAccountTotals } from "../../connectors/test/fixtures/tiktok-report.ts";
-import { type CommentaryModel, type Figure, type ReportModel, allowedNumbers, createReportSnapshot, extractNumbers } from "../src/index.ts";
+import { type CommentaryModel, type Figure, type ReportModel, allowedNumbers, comparisonPeriodOf, createReportSnapshot, extractNumbers } from "../src/index.ts";
 
 /**
  * M5 GATE: every number stated in a generated (Arabic and English) report is
@@ -196,6 +196,30 @@ describe("previous period comparison (ADR-051)", () => {
       { scope: "campaign:tiktok:test-campaign-001", figures: [] }, { scope: "campaign:tiktok:test-campaign-002", figures: [] },
     ]);
     // The commentary is still written (and verified) from this period's figures only.
+    await verifySnapshot(b.snapshotId);
+  });
+});
+
+describe("same Hijri dates last year (ADR-061)", () => {
+  it("compares with the same Hijri dates a Hijri year earlier, once that period is synced", async () => {
+    // 1-3 Jan 2026 = 12-14 Rajab 1447; the same dates in 1446 are 12-14 Jan 2025.
+    const want = { from: "2025-01-12", to: "2025-01-14" };
+    expect(comparisonPeriodOf({ from: PERIOD.dateFrom, to: PERIOD.dateTo }, "hijri_year")).toEqual(want);
+    expect(comparisonPeriodOf({ from: PERIOD.dateFrom, to: PERIOD.dateTo })).toEqual({ from: "2025-12-29", to: "2025-12-31" });
+    const a = await createReportSnapshot({ db: exec, model: honestModel }, { clientId, ...PERIOD, createdByLabel: "scheduler", compare: "hijri_year" });
+    expect(a.report.comparisonBasis).toBe("hijri_year");
+    expect(a.report.comparisonMissing).toBe("not_synced"); // synced from 2025-12-29 only (above)
+    await exec.query(
+      `insert into sync_runs (workspace_id, client_id, ad_account_id, platform, kind, date_from, date_to, status)
+       values ($1, $2, $3, 'tiktok', 'manual', '2025-01-01', '2025-01-31', 'succeeded')`, [wsId, clientId, accountId]);
+    const b = await createReportSnapshot({ db: exec, model: honestModel }, { clientId, ...PERIOD, createdByLabel: "scheduler", compare: "hijri_year" });
+    expect(b.report.comparisonBasis).toBe("hijri_year");
+    expect(b.report.comparisonMissing).toBeUndefined();
+    expect(b.report.comparison!.period).toEqual(want);
+    // The commentary never sees the comparison or its basis: same input as a plain report of the period.
+    const plain = await createReportSnapshot({ db: exec, model: honestModel }, { clientId, ...PERIOD, createdByLabel: "scheduler" });
+    expect(plain.report.comparisonBasis).toBeUndefined();
+    expect(b.commentary.inputSha256).toBe(plain.commentary.inputSha256);
     await verifySnapshot(b.snapshotId);
   });
 });

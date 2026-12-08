@@ -1,13 +1,15 @@
 import { notFound } from "next/navigation";
 import { DEMO_EXTERNAL_ID } from "@glio/connectors";
-import { minorUnitDigits, todayIn } from "@glio/core";
-import { type Figure, METRIC_LABELS, METRIC_ORDER, type MetricId, metricLabel } from "@glio/reports";
+import { daysInclusive, hijriPeriod, minorUnitDigits, todayIn } from "@glio/core";
+import { type Figure, METRIC_LABELS, METRIC_ORDER, type MetricId, metricLabel, previousPeriodSynced } from "@glio/reports";
 import { CampaignTable } from "@/components/app/CampaignTable";
 import { TodayPanel } from "@/components/app/TodayPanel";
 import { breakEvenRoas, marginToBasisPoints, profitAfterAds, standing } from "@/lib/break-even";
 import { HOUR_METRICS, type HourMetric, loadToday } from "@/lib/today";
 import { summarize as summarizeOnboarding } from "@/lib/onboarding";
 import { DateRange } from "@/components/app/DateRange";
+import { SeasonBar } from "@/components/app/SeasonBar";
+import { hijriMonthKey, hijriMonthPeriod, hijriShortcuts, parseCompare, parseHijriMonthKey } from "@/lib/seasons";
 import { Kpi } from "@/components/app/Kpi";
 import { PageHeader } from "@/components/app/PageHeader";
 import { TrendChart } from "@/components/app/TrendChart";
@@ -50,17 +52,27 @@ export default async function ClientDashboard({
   const today = todayIn("Asia/Riyadh");
   const preset = PRESET_KEYS.includes(q.p as PresetKey) ? (q.p as PresetKey) : null;
   const custom = ISO.test(q.from ?? "") && ISO.test(q.to ?? "") && q.to! >= q.from! ? { from: q.from!, to: q.to! } : null;
-  const period: Period = preset ? presetPeriod(preset, today) : custom ?? presetPeriod("30d", today);
-  const activePreset = matchPreset(period, today);
+  // A Hijri month (?h=1447-09, ADR-061), up to yesterday.
+  const hKey = parseHijriMonthKey(q.h);
+  const hPeriod = !preset && hKey ? hijriMonthPeriod(hKey.y, hKey.m, today) : null;
+  const period: Period = preset ? presetPeriod(preset, today)
+    : hPeriod ? { from: hPeriod.from, to: hPeriod.to } : custom ?? presetPeriod("30d", today);
+  const activeHijri = hPeriod && hKey ? hijriMonthKey(hKey.y, hKey.m) : null;
+  const activePreset = activeHijri ? null : matchPreset(period, today);
+  // What the figures are compared with: the period just before (default) or the same Hijri dates last year.
+  const compare = parseCompare(q.cmp);
+  const keepCmp: Record<string, string> = compare === "hijri_year" ? { cmp: "hy" } : {};
   const requestedMetric: ChartMetric = CHART_METRICS.includes(q.m as ChartMetric) ? (q.m as ChartMetric) : "spend";
   const base = `/w/${ws}/c/${client}`;
-  const keepRange: Record<string, string> = activePreset ? { p: activePreset } : { from: period.from, to: period.to };
+  const keepRange: Record<string, string> = {
+    ...(activePreset ? { p: activePreset } : activeHijri ? { h: activeHijri } : { from: period.from, to: period.to }), ...keepCmp,
+  };
   const hourMetric: HourMetric = HOUR_METRICS.includes(q.hm as HourMetric) ? (q.hm as HourMetric) : "spend";
   const keepAll: Record<string, string> = { ...keepRange, ...(requestedMetric === "spend" ? {} : { m: requestedMetric }) };
 
   const [overview, { data: workspace }, { data: snapshots }, { data: tiktokRows }, { data: schedule }, { data: recentDeliveries }, { data: pendingRows }, { data: guardrails }, { data: sgSettings }, { data: unsubscribedRows }, { data: runRows }, todayView, { data: economics }, storeView] = await Promise.all([
     // Server read AFTER the RLS check above (clientAccess).
-    loadOverview(serverDb(), client, period),
+    loadOverview(serverDb(), client, period, compare),
     supabase.from("workspaces").select("name").eq("id", ws).maybeSingle(),
     supabase.from("report_snapshots").select("id, date_from, date_to, created_at, commentary_id").eq("client_id", client)
       .order("created_at", { ascending: false }).limit(6),
@@ -141,6 +153,9 @@ export default async function ClientDashboard({
 
   // Tiles: the combined total when there are several channels, else the one channel.
   const { report, previousReport } = overview;
+  // Last year's Hijri dates are often not synced yet: then show no change at all rather than a jump that is
+  // really missing data (like reports, ADR-051). Server read after the RLS check above (clientAccess).
+  const compareReady = compare === "previous" || await previousPeriodSynced(serverDb(), client, overview.previous);
   const scope = report.figures.some((f) => f.scope === "total") ? "total" : report.channels[0]?.scope;
   const fig = (r: typeof report, m: MetricId): Figure | undefined => r.figures.find((f) => f.scope === scope && f.metric === m);
   // Break-even ROAS (ADR-035): from the client's gross margin, if set.
@@ -258,6 +273,7 @@ export default async function ClientDashboard({
             <input type="hidden" name="client" value={client} />
             <input type="hidden" name="from" value={period.from} />
             <input type="hidden" name="to" value={period.to} />
+            <input type="hidden" name="compare" value={compare} />
             {canSync && (
               <button className="secondary" type="submit" formAction={syncTikTok}>{snapAccounts.length > 0 ? t.adSync : t.tiktokSync}</button>
             )}
@@ -307,9 +323,40 @@ export default async function ClientDashboard({
         basePath={base}
         period={period}
         active={activePreset}
-        keep={metric === "spend" ? {} : { m: metric }}
+        keep={{ ...(metric === "spend" ? {} : { m: metric }), ...keepCmp }}
         labels={{ "7d": t.p7d, "14d": t.p14d, "30d": t.p30d, "90d": t.p90d, mtd: t.pmtd, lastm: t.plastm, custom: t.customRange, from: t.from, to: t.to, apply: t.apply }}
       />
+      <SeasonBar
+        basePath={base}
+        shortcuts={hijriShortcuts(today, lang)}
+        activeKey={activeHijri}
+        compare={compare}
+        keepForMonths={{ ...(metric === "spend" ? {} : { m: metric }), ...keepCmp }}
+        keepForCompare={{ ...keepRange, ...(metric === "spend" ? {} : { m: metric }) }}
+        labels={{ hijriMonths: t.hijriMonths, soFar: t.hijriSoFar, compareWith: t.compareWith, previous: t.comparePrevious, hijriYear: t.compareHijriYear }}
+      />
+      {compare === "hijri_year" && (
+        <div className={compareReady ? "notice" : "notice warn"} role="status">
+          {(() => {
+            // "{period}" with the Gregorian dates isolated left-to-right, and always the Hijri dates (that's what it means).
+            const [before, after] = (compareReady ? t.compareHijriShowing : t.compareHijriNotSynced).split("{period}");
+            const h = hijriPeriod(overview.previous.from, overview.previous.to, lang);
+            return <>{before}{df.cal === "hijri" ? h : <><span className="num">{`${overview.previous.from} → ${overview.previous.to}`}</span> ({h})</>}{after}</>;
+          })()}
+          {daysInclusive(period.from, period.to) !== daysInclusive(overview.previous.from, overview.previous.to) && ` ${t.compareDaysDiffer
+            .replace("{a}", String(daysInclusive(period.from, period.to))).replace("{b}", String(daysInclusive(overview.previous.from, overview.previous.to)))}`}
+          {!compareReady && canSync && (
+            <form action={syncTikTok} className="inline-form">
+              <input type="hidden" name="ws" value={ws} />
+              <input type="hidden" name="client" value={client} />
+              <input type="hidden" name="from" value={overview.previous.from} />
+              <input type="hidden" name="to" value={overview.previous.to} />
+              <input type="hidden" name="back" value={`${base}?${new URLSearchParams(keepAll)}`} />
+              <button type="submit" className="secondary">{t.compareSyncThat}</button>
+            </form>
+          )}
+        </div>
+      )}
 
       {state === "no_account" && (
         <section className="empty-state">
@@ -382,9 +429,9 @@ export default async function ClientDashboard({
             key={m}
             label={metricLabel(m, lang, report.valueSources)}
             figure={fig(report, m)}
-            delta={figureDelta(fig(report, m), fig(previousReport, m))}
+            delta={compareReady ? figureDelta(fig(report, m), fig(previousReport, m)) : null}
             lang={lang}
-            comparedTo={fill(t.vsPrevious, days)}
+            comparedTo={compare === "hijri_year" ? t.vsHijriYear : fill(t.vsPrevious, days)}
             missingLabel={!overview.hasData ? t.noDataDay : fig(report, m)?.status === "not_applicable" ? t.notApplicable
               : someDaysMissing(m) ? t.notProvidedSomeDays : t.notProvided}
             note={m === "roas" && breakEvenText && roasStanding ? {

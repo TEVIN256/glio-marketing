@@ -1,4 +1,4 @@
-import { assertIsoDate, sha256OfJson, addDays, daysInclusive, todayIn } from "@glio/core";
+import { assertIsoDate, sha256OfJson, addDays, daysInclusive, sameHijriDatesYearBefore, todayIn } from "@glio/core";
 import { type SqlExecutor, clientValueSources } from "@glio/sync";
 import { type CommentaryModel, type CommentaryResult, generateCommentary } from "./commentary.ts";
 import { type ChannelTotals, type Figure, type ReportModel, type StoreTotals, buildReport, buildStoreFigures } from "./figures.ts";
@@ -219,6 +219,15 @@ export interface SnapshotArgs {
   digits?: Digits;
   createdBy?: string; // auth user id
   createdByLabel?: string; // e.g. "scheduler"
+  /** Compare with the period just before (default) or the same Hijri dates a Hijri year earlier (ADR-061). */
+  compare?: ComparisonBasis;
+}
+
+export type ComparisonBasis = "previous" | "hijri_year";
+
+/** The period a report is compared with. */
+export function comparisonPeriodOf(p: { from: string; to: string }, basis: ComparisonBasis = "previous"): { from: string; to: string } {
+  return basis === "hijri_year" ? sameHijriDatesYearBefore(p.from, p.to) : previousPeriodOf(p);
 }
 
 export interface SnapshotResult {
@@ -276,7 +285,8 @@ export async function createReportSnapshot(deps: SnapshotDeps, args: SnapshotArg
   // Top campaigns (ADR-052): stored next to the channel figures.
   const digits = args.digits ?? "latn";
   const campaigns = await topCampaigns(deps.db, args.clientId, period, digits);
-  const previous = previousPeriodOf(period);
+  const basis = args.compare === "hijri_year" ? "hijri_year" : "previous";
+  const previous = comparisonPeriodOf(period, basis);
   let report: ReportModel = campaigns ? { ...current, campaigns } : current;
   // Store sales (ADR-053).
   const store = await loadStoreTotals(deps.db, args.clientId, period);
@@ -313,6 +323,8 @@ export async function createReportSnapshot(deps: SnapshotDeps, args: SnapshotArg
   } else {
     report = { ...report, comparisonMissing: "not_synced" };
   }
+  // Recorded after the commentary was written, like the comparison itself.
+  if (basis === "hijri_year") report = { ...report, comparisonBasis: "hijri_year" };
   const reportSha256 = sha256OfJson(report);
 
   const ids = await deps.db.transaction(async (q) => {

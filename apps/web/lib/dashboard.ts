@@ -2,6 +2,8 @@ import { type ReportModel, buildReport, formatDecimal, formatMoney, formatPercen
 import type { SqlExecutor } from "@glio/sync";
 import type { Period } from "./delta";
 import { previousPeriod } from "./delta";
+import type { CompareKey } from "./seasons";
+import { sameHijriDatesYearBefore } from "@glio/core";
 
 /**
  * SERVER ONLY. The live dashboard for a client and period, computed from the
@@ -61,8 +63,9 @@ function eachDay(from: string, to: string): string[] {
   return out;
 }
 
-export async function loadOverview(db: SqlExecutor, clientId: string, period: Period): Promise<Overview> {
-  const previous = previousPeriod(period);
+/** `compare` picks the comparison period: the one just before (default) or the same Hijri dates last year (ADR-061). */
+export async function loadOverview(db: SqlExecutor, clientId: string, period: Period, compare: CompareKey = "previous"): Promise<Overview> {
+  const previous = compare === "hijri_year" ? sameHijriDatesYearBefore(period.from, period.to) : previousPeriod(period);
   const [cur, prev] = await Promise.all([
     loadChannelTotals(db, clientId, period),
     loadChannelTotals(db, clientId, previous),

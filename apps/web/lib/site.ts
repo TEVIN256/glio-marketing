@@ -25,7 +25,7 @@ export const COMPANY = {
   crNumber: "7042386917" as string | null,
 } as const;
 
-export const POLICY_UPDATED = "2026-12-08";
+export const POLICY_UPDATED = "2026-12-09";
 
 type Section = { heading: string; paragraphs: string[]; bullets?: string[] };
 
@@ -188,6 +188,7 @@ export const site = {
           "Google Workspace: البريد الإلكتروني.",
           "Resend: إرسال رسائل GLIO (تأكيد الحساب واستعادة كلمة المرور، والتقارير، والإشعارات، والدعوات).",
           "Anthropic: كتابة ملخصات التقارير (أرقام إجمالية فقط).",
+          "Meta (واتساب للأعمال): إرسال التنبيهات اليومية على واتساب لأعضاء الفريق الذين يفعّلونها بأنفسهم ويُدخلون أرقامهم. تذكر الرسالة عدد التنبيهات واسم مساحة العمل فقط، ويُحذف الرقم عند إيقافها أو حذف الحساب.",
         ],
       },
       {
@@ -419,6 +420,7 @@ export const site = {
           "Google Workspace: email.",
           "Resend: sending GLIO emails (account confirmation and password reset, reports, notifications and invitations).",
           "Anthropic: writing report summaries (aggregated figures only).",
+          "Meta (WhatsApp Business): sending the daily alerts on WhatsApp to team members who turn them on and enter their own number. The message says only how many alerts and which workspace; the number is deleted when they turn it off or delete their account.",
         ],
       },
       {

@@ -25,10 +25,14 @@ import type { SqlExecutor } from "./sql.ts";
  *                        successful for over STORE_STALE_HOURS.
  *  - orders_stopped      orders on every one of the 7 days before (at least MIN_PRIOR_ORDERS in all), and none
  *                        on the day. Needs a stored row for all 8 days (a day with no orders has a row with 0).
+ *  - store_below_break_even  (ADR-066) the client has a gross margin, and over the 3 days ending on the day overall
+ *                        ROAS (store net sales / ad spend on all channels, as on the client page, ADR-055) was below
+ *                        break-even on each day and in total, with at least BREAK_EVEN_MIN_SPEND_MAJOR spent. Needs
+ *                        the store's rows for the 3 days, and every ad row's spend known, in the store's currency.
  */
 
 export type AdAlertKind = "sync_failing" | "delivery_stopped" | "spend_spike" | "below_break_even";
-export type StoreAlertKind = "store_sync_failing" | "orders_stopped";
+export type StoreAlertKind = "store_sync_failing" | "orders_stopped" | "store_below_break_even";
 export type AlertKind = AdAlertKind | StoreAlertKind;
 
 export interface AlertDetails {
@@ -41,7 +45,8 @@ export interface AlertDetails {
   prior_total_minor?: string;
   prior_days?: number;
   spent_days?: number;
-  /** below_break_even: purchase value over the days (minor units), the client's gross margin ("40.00") */
+  /** below_break_even: purchase value over the days (minor units), the client's gross margin ("40.00");
+   *  store_below_break_even: value_minor is the store's net sales and spend_minor the ad spend on all channels */
   value_minor?: string;
   gross_margin_pct?: string;
   days?: number;
@@ -253,9 +258,24 @@ export async function detectStoreAlerts(db: SqlExecutor, args: { day: string }):
   );
   if (stores.length === 0) return [];
   const days = await db.query(
-    `select connection_id, date::text as date, orders, cancelled_orders
+    `select connection_id, date::text as date, orders, cancelled_orders, currency, net_sales_minor::text as net
      from public.store_sales_daily where connection_id = any($1::uuid[]) and date between $2::date and $3::date`,
     [stores.map((s) => s.id), first, day],
+  );
+  // For overall ROAS: the clients' margins, and all channels' ad spend per client and day (campaign rows).
+  const clientIds = [...new Set(stores.map((s) => s.client_id as string))];
+  const margins = new Map((await db.query(
+    "select client_id, gross_margin_pct::text as margin from public.client_economics where client_id = any($1::uuid[]) and gross_margin_pct is not null",
+    [clientIds],
+  )).map((r) => [r.client_id as string, r.margin as string]));
+  const beFirst = addDays(day, -(BREAK_EVEN_DAYS - 1));
+  const adSpend = margins.size === 0 ? [] : await db.query(
+    `select m.client_id, m.date::text as date, count(*)::int as n, count(m.spend_minor)::int as n_spend,
+            coalesce(sum(m.spend_minor), 0)::text as spend, count(distinct m.currency)::int as currencies, max(m.currency) as currency
+     from public.metric_daily m join public.ad_accounts a on a.id = m.ad_account_id and a.external_id <> $4
+     where m.client_id = any($1::uuid[]) and m.level = 'campaign' and m.date between $2::date and $3::date
+     group by m.client_id, m.date`,
+    [[...margins.keys()], beFirst, day, DEMO_EXTERNAL_ID],
   );
   const candidates: Candidate[] = [];
   for (const s of stores) {
@@ -274,6 +294,27 @@ export async function detectStoreAlerts(db: SqlExecutor, args: { day: string }):
     const prior = Array.from({ length: 7 }, (_, i) => at(addDays(first, i))?.orders ?? null) as Array<number | null>;
     const r = at(day);
     for (const hit of orderRules(prior, r ? { orders: r.orders, cancelled: r.cancelled_orders } : null)) candidates.push({ target, ...hit });
+
+    const margin = margins.get(s.client_id);
+    const marginBp = marginBasisPoints(margin);
+    if (margin && marginBp !== null) {
+      const window = Array.from({ length: BREAK_EVEN_DAYS }, (_, i) => addDays(beFirst, i));
+      const currency = (at(day)?.currency as string | undefined)?.trim();
+      const spendOn = (d: string): bigint | null => {
+        const a = adSpend.find((x) => x.client_id === s.client_id && x.date === d);
+        if (!a) return 0n; // no ads delivered that day
+        return a.currencies === 1 && (a.currency as string).trim() === currency && a.n_spend === a.n ? BigInt(a.spend) : null;
+      };
+      const netOn = (d: string): bigint | null => {
+        const x = at(d);
+        return x && (x.currency as string).trim() === currency ? BigInt(x.net) : null;
+      };
+      if (currency) {
+        for (const hit of breakEvenRule(window.map((d) => ({ spend: spendOn(d), value: netOn(d) })), marginBp, currency, margin)) {
+          candidates.push({ target, kind: "store_below_break_even", details: hit.details });
+        }
+      }
+    }
   }
   return record(db, day, candidates);
 }

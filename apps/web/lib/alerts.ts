@@ -8,9 +8,10 @@ import { riyadhDateTime } from "./sync-status";
  * figure, formatted; the only derived number is "x times the daily average", an exact ratio rounded for display.
  */
 
-export type AlertKind = "sync_failing" | "delivery_stopped" | "spend_spike" | "below_break_even" | "store_sync_failing" | "orders_stopped";
+export type AlertKind = "sync_failing" | "delivery_stopped" | "spend_spike" | "below_break_even" | "store_sync_failing" | "orders_stopped"
+  | "store_below_break_even";
 /** Display order: refreshes failing first (other figures may be incomplete), then stopped, then money lost, then spikes. */
-export const ALERT_KINDS: AlertKind[] = ["sync_failing", "store_sync_failing", "orders_stopped", "delivery_stopped", "below_break_even", "spend_spike"];
+export const ALERT_KINDS: AlertKind[] = ["sync_failing", "store_sync_failing", "orders_stopped", "delivery_stopped", "store_below_break_even", "below_break_even", "spend_spike"];
 /** Kinds shown with the "problem" (red) colour; the rest are "look at this" (amber). */
 export const URGENT_ALERT_KINDS: AlertKind[] = ["sync_failing", "store_sync_failing", "orders_stopped"];
 
@@ -23,7 +24,7 @@ export interface AlertLike {
 export function alertTitle(kind: AlertKind, t: Dict): string {
   return {
     sync_failing: t.alertTitleSyncFailing, delivery_stopped: t.alertTitleStopped, spend_spike: t.alertTitleSpike,
-    below_break_even: t.alertTitleBelowBreakEven,
+    below_break_even: t.alertTitleBelowBreakEven, store_below_break_even: t.alertTitleStoreBelowBreakEven,
     store_sync_failing: t.alertTitleStoreSyncFailing, orders_stopped: t.alertTitleOrdersStopped,
   }[kind];
 }
@@ -54,13 +55,13 @@ export function alertLine(a: AlertLike, lang: "ar" | "en", t: Dict, day: (d: str
   } else {
     const currency = str(d.currency) ?? "";
     const money = (v: unknown) => (str(v) && currency ? formatMoney(BigInt(str(v)!), currency, lang, "latn") : "—");
-    if (a.kind === "below_break_even") {
+    if (a.kind === "below_break_even" || a.kind === "store_below_break_even") {
       // ROAS and break-even (100 / margin%) are exact ratios rounded for display; the figures are the stored sums.
       const spend = BigInt(str(d.spend_minor) ?? "0");
       const value = BigInt(str(d.value_minor) ?? "0");
       const margin = str(d.gross_margin_pct) ?? "";
       const bp = /^\d+(\.\d{1,2})?$/.test(margin) ? BigInt(Math.round(Number(margin) * 100)) : 0n;
-      line = fill(t.alertBelowBreakEvenLine, {
+      line = fill(a.kind === "store_below_break_even" ? t.alertStoreBelowBreakEvenLine : t.alertBelowBreakEvenLine, {
         n: String(d.days ?? 3), day: day(a.date), roas: spend > 0n ? roundRatio(value, spend, 2) : "—",
         be: bp > 0n ? roundRatio(10_000n, bp, 2) : "—", margin: margin ? trimDecimal(margin) : "—",
         value: money(d.value_minor), spend: money(d.spend_minor),

@@ -277,3 +277,42 @@ describe("below break-even (ADR-065)", () => {
     expect(created.some((a) => a.ad_account_id === fine)).toBe(false);
   });
 });
+
+describe("overall ROAS below break-even (ADR-066)", () => {
+  /** A store client with a 40% margin (break-even 2.5), store net sales SAR 1,000 a day, and this much ad spend a day. */
+  const storeWithSpend = async (name: string, spendPerDay: Array<number | null>, currency = "SAR") => {
+    const store = await storeFor(name, Array(8).fill(10) as number[]);
+    const [st] = await exec.query("select client_id from store_connections where id = $1", [store]);
+    const clientId = st!.client_id as string;
+    await db.as(superuser, (q) => q("insert into client_economics (workspace_id, client_id, gross_margin_pct) values ($1, $2, 40)", [ws, clientId]));
+    const [a] = await exec.query(
+      `insert into ad_accounts (workspace_id, client_id, platform, external_id, name, currency, status)
+       values ($1, $2, 'snapchat', $3, $3, $4, 'active') returning id`, [ws, clientId, `sbe-${name}`, currency]);
+    const [r] = await exec.query(
+      `insert into sync_runs (workspace_id, client_id, ad_account_id, platform, kind, date_from, date_to, status, started_at, finished_at)
+       values ($1, $2, $3, 'snapchat', 'scheduled', $4, $5, 'succeeded', now(), now()) returning id`, [ws, clientId, a!.id, addDays(DAY, -30), DAY]);
+    const [raw] = await exec.query(
+      `insert into raw_platform_payloads (workspace_id, client_id, ad_account_id, platform, endpoint, request_params, payload, payload_sha256, first_sync_run_id)
+       values ($1, $2, $3::uuid, 'snapchat', '/test/', '{}', '{"test": true}', md5($3::uuid::text) || md5($3::uuid::text), $4) returning id`, [ws, clientId, a!.id, r!.id]);
+    for (let i = 0; i < spendPerDay.length; i++) {
+      const v = spendPerDay[i];
+      await exec.query(
+        `insert into metric_daily (workspace_id, client_id, ad_account_id, platform, level, entity_id, date, currency, spend_minor, raw_payload_id, sync_run_id)
+         values ($1, $2, $3, 'snapchat', 'campaign', 'test-campaign', $4, $5, $6, $7, $8)`,
+        [ws, clientId, a!.id, addDays(DAY, i - (spendPerDay.length - 1)), currency, v == null ? null : String(SAR(v)), raw!.id, r!.id]);
+    }
+    return store;
+  };
+
+  it("store net sales / all channels' spend below break-even on each of the 3 days and in total", async () => {
+    const losing = await storeWithSpend("BE1", [500, 450, 500]); // ROAS 2.0, 2.2, 2.0
+    await storeWithSpend("BE2", [500, 300, 500]); // the middle day is above (3.33)
+    await storeWithSpend("BE3", [500, null, 500]); // a day's spend unknown
+    await storeWithSpend("BE4", [500, 500, 500], "USD"); // ads in another currency: never compared
+
+    const created = await detectStoreAlerts(exec, { day: DAY });
+    const hits = created.filter((a) => a.kind === "store_below_break_even");
+    expect(hits.map((a) => a.store_connection_id)).toEqual([losing]);
+    expect(hits[0]!.details).toMatchObject({ currency: "SAR", spend_minor: "145000", value_minor: "300000", gross_margin_pct: "40.00", days: 3 });
+  });
+});

@@ -213,7 +213,7 @@ export interface AlertItem {
   platform: string;
   account_name: string | null;
   external_id: string;
-  kind: "sync_failing" | "delivery_stopped" | "spend_spike" | "below_break_even" | "store_sync_failing" | "orders_stopped";
+  kind: "sync_failing" | "delivery_stopped" | "spend_spike" | "below_break_even" | "store_sync_failing" | "orders_stopped" | "store_below_break_even";
   date: string;
   details: Record<string, unknown>;
 }

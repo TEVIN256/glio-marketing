@@ -32,6 +32,11 @@ describe("alert wording", () => {
       "ROAS 2.00 over the 3 days to 2026-12-08, below break-even 2.50 (gross margin 40%) on each of them: SAR 1,200.00 in purchase value for SAR 600.00 spent, as the platform has reported so far.");
     expect(alertLine(be, "ar", dict.ar)).toContain("العائد على الإنفاق 2.00 في آخر 3 أيام حتى 2026-12-08، أقل من نقطة التعادل 2.50 (هامش الربح 40%)");
     expect(alertTitle("below_break_even", dict.en)).toBe("Below break-even");
+    const overall = item({ ad_account_id: null, store_connection_id: "s", platform: "zid", kind: "store_below_break_even",
+      details: { currency: "SAR", spend_minor: "145000", value_minor: "300000", gross_margin_pct: "40.00", days: 3 } });
+    expect(alertLine(overall, "en", dict.en)).toBe(
+      "Overall ROAS 2.07 over the 3 days to 2026-12-08, below break-even 2.50 (gross margin 40%) on each of them: SAR 3,000.00 in store net sales for SAR 1,450.00 of ad spend on all channels.");
+    expect(alertTitle("store_below_break_even", dict.ar)).toBe("العائد الإجمالي أقل من نقطة التعادل");
   });
 
   it("store alerts: sales not refreshing, orders stopped", () => {

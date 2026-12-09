@@ -89,3 +89,48 @@ export function latestAlerts<T extends AlertLike & { ad_account_id: string | nul
   }
   return [...best.values()].sort((a, b) => ALERT_KINDS.indexOf(a.kind) - ALERT_KINDS.indexOf(b.kind) || (a.date < b.date ? 1 : -1));
 }
+
+/** A client's alert settings as stored (ADR-067); no row = these defaults. */
+export interface AlertSettingsRow {
+  disabled_kinds: AlertKind[];
+  spike_factor_pct: number;
+  spike_min_major: number;
+  break_even_days: number;
+  break_even_min_spend_major: number;
+  orders_min_prior: number;
+}
+export const DEFAULT_ALERT_SETTINGS_ROW: AlertSettingsRow = {
+  disabled_kinds: [], spike_factor_pct: 200, spike_min_major: 100, break_even_days: 3, break_even_min_spend_major: 300, orders_min_prior: 35,
+};
+
+/** "2" / "2.5" -> 200 / 250 (one decimal at most), within 1.5x to 10x; anything else null. */
+export function parseSpikeMultiple(text: string): number | null {
+  const m = /^(\d{1,2})(?:[.,](\d))?$/.exec(text.trim());
+  if (!m) return null;
+  const pct = Number(m[1]) * 100 + Number(m[2] ?? "0") * 10;
+  return pct >= 150 && pct <= 1000 ? pct : null;
+}
+
+/** 250 -> "2.5", 200 -> "2". */
+export const spikeMultipleText = (pct: number) => (pct % 100 === 0 ? String(pct / 100) : (pct / 100).toFixed(1));
+
+/**
+ * The alert settings form -> a row to save, or null when a value is out of range. Each kind is a checkbox
+ * named `on_<kind>` (checked = on); numbers are whole (thousands separators allowed).
+ */
+export function parseAlertSettingsForm(get: (name: string) => string | null): AlertSettingsRow | null {
+  const int = (name: string, min: number, max: number) => {
+    const raw = (get(name) ?? "").replace(/[,\s]/g, "");
+    const n = /^\d+$/.test(raw) ? Number(raw) : NaN;
+    return Number.isInteger(n) && n >= min && n <= max ? n : null;
+  };
+  const row = {
+    disabled_kinds: ALERT_KINDS.filter((k) => get(`on_${k}`) !== "on"),
+    spike_factor_pct: parseSpikeMultiple(get("spike_multiple") ?? ""),
+    spike_min_major: int("spike_min_major", 1, 10_000_000),
+    break_even_days: int("break_even_days", 2, 7),
+    break_even_min_spend_major: int("break_even_min_spend_major", 1, 10_000_000),
+    orders_min_prior: int("orders_min_prior", 7, 1_000_000),
+  };
+  return Object.values(row).some((v) => v === null) ? null : (row as AlertSettingsRow);
+}

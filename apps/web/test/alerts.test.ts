@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AlertItem } from "@glio/reports";
-import { alertLine, alertTitle, latestAlerts } from "@/lib/alerts";
+import { DEFAULT_ALERT_SETTINGS_ROW, alertLine, alertTitle, latestAlerts, parseAlertSettingsForm, parseSpikeMultiple, spikeMultipleText } from "@/lib/alerts";
 import { renderAlertsEmail } from "@/lib/alerts-email";
 import { dict } from "@/lib/i18n";
 
@@ -93,5 +93,33 @@ describe("alerts email", () => {
     expect(email.html).toContain('<span dir="ltr" style="unicode-bidi:isolate">700.00</span>');
     expect(email.text).toContain("Spend jump: Spent SAR 450.00 on 2026-12-08");
     expect(email.text).toContain("Your account → Emails");
+  });
+});
+
+describe("alert settings form (ADR-067)", () => {
+  const form = (v: Record<string, string>) => (name: string) => v[name] ?? null;
+  const base = { spike_multiple: "2", spike_min_major: "100", break_even_days: "3", break_even_min_spend_major: "300", orders_min_prior: "35" };
+  const allOn = Object.fromEntries(["sync_failing", "store_sync_failing", "orders_stopped", "delivery_stopped", "store_below_break_even", "below_break_even", "spend_spike"].map((k) => [`on_${k}`, "on"]));
+
+  it("parses the defaults back to the defaults, and unchecked kinds as switched off", () => {
+    expect(parseAlertSettingsForm(form({ ...base, ...allOn }))).toEqual(DEFAULT_ALERT_SETTINGS_ROW);
+    const { on_spend_spike: _a, on_orders_stopped: _b, ...some } = allOn;
+    expect(parseAlertSettingsForm(form({ ...base, ...some }))!.disabled_kinds).toEqual(["orders_stopped", "spend_spike"]);
+    expect(parseAlertSettingsForm(form({ ...base, spike_min_major: "1,500" }))!.spike_min_major).toBe(1500);
+  });
+
+  it("rejects values out of range", () => {
+    for (const bad of [{ spike_multiple: "1.4" }, { spike_multiple: "11" }, { spike_multiple: "2.25" }, { break_even_days: "8" },
+      { break_even_days: "1" }, { orders_min_prior: "6" }, { spike_min_major: "0" }, { break_even_min_spend_major: "-5" }, { spike_min_major: "1e3" }]) {
+      expect(parseAlertSettingsForm(form({ ...base, ...bad })), JSON.stringify(bad)).toBeNull();
+    }
+  });
+
+  it("spike multiple: one decimal, 1.5x to 10x", () => {
+    expect(parseSpikeMultiple("2.5")).toBe(250);
+    expect(parseSpikeMultiple("2,5")).toBe(250);
+    expect(parseSpikeMultiple("10")).toBe(1000);
+    expect(spikeMultipleText(250)).toBe("2.5");
+    expect(spikeMultipleText(300)).toBe("3");
   });
 });

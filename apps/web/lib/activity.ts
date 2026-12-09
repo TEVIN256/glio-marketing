@@ -30,6 +30,7 @@ export const ACTIONS: Record<string, { group: ActivityGroup | null; en: string; 
   "onboarding.reopened": A("changes", "Reopened onboarding", "أعاد فتح تجهيز العميل"),
   "guardrails.updated": A("changes", "Changed the safety limits", "عدّل حدود الأمان"),
   "suggestion_settings.updated": A("changes", "Changed suggestion settings", "عدّل إعدادات الاقتراحات"),
+  "alert_settings.updated": A("changes", "Changed alert settings", "عدّل إعدادات التنبيهات"),
   "client.margin_updated": A("changes", "Changed the gross margin", "عدّل هامش الربح"),
   "client.value_sources_updated": A("changes", "Changed what counts as purchase value", "عدّل ما يُحتسب قيمةً للمشتريات"),
   "report_schedule.updated": A("changes", "Changed the report email schedule", "عدّل جدول رسائل التقارير"),

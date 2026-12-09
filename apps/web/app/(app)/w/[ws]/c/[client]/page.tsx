@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { notFound } from "next/navigation";
 import { DEMO_EXTERNAL_ID } from "@glio/connectors";
 import { addDays, daysInclusive, hijriPeriod, minorUnitDigits, todayIn } from "@glio/core";
@@ -10,7 +11,7 @@ import { summarize as summarizeOnboarding } from "@/lib/onboarding";
 import { DateRange } from "@/components/app/DateRange";
 import { CompareBar } from "@/components/app/CompareBar";
 import { parseCompare } from "@/lib/seasons";
-import { type AlertLike, alertLine, alertTitle, latestAlerts } from "@/lib/alerts";
+import { ALERT_KINDS, type AlertLike, type AlertSettingsRow, DEFAULT_ALERT_SETTINGS_ROW, alertLine, alertTitle, latestAlerts, spikeMultipleText } from "@/lib/alerts";
 import { Kpi } from "@/components/app/Kpi";
 import { PageHeader } from "@/components/app/PageHeader";
 import { TrendChart } from "@/components/app/TrendChart";
@@ -28,7 +29,7 @@ import { serverDb } from "@/lib/server-db";
 import { connectGoogleAds, connectMeta, connectSnapchat, connectZid, disconnectStoreAction, syncStore } from "./actions";
 import { StoreCard } from "@/components/app/StoreCard";
 import { loadStoreView } from "@/lib/store";
-import { connectTikTok, deleteClient, disconnectTikTokAccount, generateReport, saveMargin, saveValueSources, loadDemoData, refreshToday, saveReportSchedule, sendReportNow, syncTikTok } from "./actions";
+import { connectTikTok, deleteClient, disconnectTikTokAccount, generateReport, saveAlertSettings, saveMargin, saveValueSources, loadDemoData, refreshToday, saveReportSchedule, sendReportNow, syncTikTok } from "./actions";
 import { saveGuardrails, saveSuggestionSettings } from "../../approvals/actions";
 import { formatMoney, minorToDecimalForInput } from "@/lib/money-display";
 
@@ -119,6 +120,13 @@ export default async function ClientDashboard({
       .gte("date", addDays(today, -3)).order("date", { ascending: false })
     : { data: null };
   const alerts = latestAlerts((alertRows ?? []) as Array<AlertLike & { id: string; ad_account_id: string | null; store_connection_id: string | null }>);
+  // This client's alert settings (ADR-067); RLS returns nothing to client viewers.
+  const { data: alertSettingsRow } = access.canGenerate
+    ? await supabase.from("client_alert_settings")
+      .select("disabled_kinds, spike_factor_pct, spike_min_major, break_even_days, break_even_min_spend_major, orders_min_prior")
+      .eq("client_id", client).maybeSingle()
+    : { data: null };
+  const alertSet = (alertSettingsRow as AlertSettingsRow | null) ?? DEFAULT_ALERT_SETTINGS_ROW;
 
   const adAccounts = (tiktokRows ?? []).filter((a) => a.external_id !== DEMO_EXTERNAL_ID);
   const tiktokAccounts = adAccounts.filter((a) => a.platform === "tiktok");
@@ -225,6 +233,8 @@ export default async function ClientDashboard({
       {q.pm === "sources" && <p className="notice" role="status">{t.valueSourcesSaved}</p>}
       {q.e === "sources" && <p className="notice error" role="alert">{t.valueSourcesError}</p>}
       {q.e === "margin" && <p className="notice error" role="alert">{t.marginError}</p>}
+      {q.as === "saved" && <p className="notice" role="status">{t.alertSettingsSaved}</p>}
+      {q.e === "alert_settings" && <p className="notice error" role="alert">{t.alertSettingsInvalid}</p>}
       {q.tt === "disconnected" && (
         <p className={q.r === "failed" ? "notice warn" : "notice"} role="status">
           {t.tiktokDisconnected}{" "}
@@ -886,6 +896,65 @@ export default async function ClientDashboard({
           </dl>
         )}
       </section>
+
+      {access.canGenerate && (
+        <section id="alert-settings" className="card stack" aria-labelledby="as-h">
+          <div className="card-head">
+            <h2 id="as-h">{t.alertSettingsTitle}</h2>
+            <span className="muted">{t.alertSettingsOnCount.replace("{n}", String(ALERT_KINDS.length - alertSet.disabled_kinds.length)).replace("{m}", String(ALERT_KINDS.length))}</span>
+          </div>
+          <p className="muted" style={{ margin: 0 }}>{t.alertSettingsSub}</p>
+          {access.canManage ? (
+            <form className="sg-form" action={saveAlertSettings}>
+              <input type="hidden" name="ws" value={ws} />
+              <input type="hidden" name="client" value={client} />
+              <fieldset className="as-kinds">
+                <legend>{t.alertSettingsKinds}</legend>
+                {ALERT_KINDS.map((k) => (
+                  <label key={k} className="sg-toggle">
+                    <input type="checkbox" name={`on_${k}`} defaultChecked={!alertSet.disabled_kinds.includes(k)} /> {alertTitle(k, t)}
+                  </label>
+                ))}
+              </fieldset>
+              <div className="sg-grid">
+                <div>
+                  <label htmlFor="as-spike">{t.alertSettingsSpike}</label>
+                  <input id="as-spike" name="spike_multiple" inputMode="decimal" dir="ltr" defaultValue={spikeMultipleText(alertSet.spike_factor_pct)} />
+                </div>
+                <div>
+                  <label htmlFor="as-spike-min">{t.alertSettingsSpikeMin} <span className="muted">({guardCurrency})</span></label>
+                  <input id="as-spike-min" name="spike_min_major" type="number" min={1} max={10000000} dir="ltr" defaultValue={alertSet.spike_min_major} />
+                </div>
+                <div>
+                  <label htmlFor="as-be-days">{t.alertSettingsBeDays}</label>
+                  <input id="as-be-days" name="break_even_days" type="number" min={2} max={7} dir="ltr" defaultValue={alertSet.break_even_days} />
+                </div>
+                <div>
+                  <label htmlFor="as-be-min">{t.alertSettingsBeMin} <span className="muted">({guardCurrency})</span></label>
+                  <input id="as-be-min" name="break_even_min_spend_major" type="number" min={1} max={10000000} dir="ltr" defaultValue={alertSet.break_even_min_spend_major} />
+                </div>
+                <div>
+                  <label htmlFor="as-orders">{t.alertSettingsOrdersMin}</label>
+                  <input id="as-orders" name="orders_min_prior" type="number" min={7} max={1000000} dir="ltr" defaultValue={alertSet.orders_min_prior} />
+                </div>
+              </div>
+              <p className="muted fine-print" style={{ margin: 0 }}>{t.alertSettingsNote}</p>
+              <div><button type="submit">{t.save}</button></div>
+            </form>
+          ) : (
+            <dl className="kv">
+              {ALERT_KINDS.map((k) => (
+                <Fragment key={k}><dt>{alertTitle(k, t)}</dt><dd>{alertSet.disabled_kinds.includes(k) ? t.sgOff : t.sgOn}</dd></Fragment>
+              ))}
+              <dt>{t.alertSettingsSpike}</dt><dd><span className="num">{spikeMultipleText(alertSet.spike_factor_pct)}×</span></dd>
+              <dt>{t.alertSettingsSpikeMin}</dt><dd><span className="num">{alertSet.spike_min_major}</span> {guardCurrency}</dd>
+              <dt>{t.alertSettingsBeDays}</dt><dd><span className="num">{alertSet.break_even_days}</span></dd>
+              <dt>{t.alertSettingsBeMin}</dt><dd><span className="num">{alertSet.break_even_min_spend_major}</span> {guardCurrency}</dd>
+              <dt>{t.alertSettingsOrdersMin}</dt><dd><span className="num">{alertSet.orders_min_prior}</span></dd>
+            </dl>
+          )}
+        </section>
+      )}
 
       <section id="email" className="card stack" aria-labelledby="email-h">
         <div className="card-head">

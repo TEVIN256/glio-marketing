@@ -48,6 +48,7 @@ beforeAll(async () => {
       await q("insert into client_guardrails (workspace_id, client_id, max_daily_budget_minor) values ($1, $2, 50000)", [wsA, cid]);
       await q("insert into client_economics (workspace_id, client_id, gross_margin_pct) values ($1, $2, 40)", [wsA, cid]);
       await q("insert into suggestion_settings (workspace_id, client_id) values ($1, $2)", [wsA, cid]);
+      await q("insert into client_alert_settings (workspace_id, client_id) values ($1, $2)", [wsA, cid]);
       await q("insert into client_onboarding (workspace_id, client_id, template) values ($1, $2, 'zid')", [wsA, cid]);
       await q("insert into onboarding_items (workspace_id, client_id, item_key) values ($1, $2, 'ga4')", [wsA, cid]);
     }
@@ -63,6 +64,7 @@ beforeAll(async () => {
     await q("insert into report_schedules (workspace_id, client_id, frequency, recipients) values ($1, $2, 'weekly', '{reports-b@example.test}')", [wsB, clientB1]);
     await q("insert into client_guardrails (workspace_id, client_id) values ($1, $2)", [wsB, clientB1]);
     await q("insert into suggestion_settings (workspace_id, client_id, enabled) values ($1, $2, false)", [wsB, clientB1]);
+    await q("insert into client_alert_settings (workspace_id, client_id, orders_min_prior) values ($1, $2, 50)", [wsB, clientB1]);
     await q("insert into client_onboarding (workspace_id, client_id, template) values ($1, $2, 'custom')", [wsB, clientB1]);
     await q("insert into onboarding_items (workspace_id, client_id, item_key, status) values ($1, $2, 'gtm', 'blocked')", [wsB, clientB1]);
     await q("insert into notification_settings (workspace_id, user_id, approvals_email) values ($1, $2, false)", [wsB, bob]);
@@ -686,6 +688,18 @@ describe("daily alerts (0029, ADR-063; stores 0030, ADR-064)", () => {
     ]) {
       await expect(db.as(user(alice), (q) => q(sql))).rejects.toThrow(/permission denied/);
     }
+    // Per-client alert settings (0033, ADR-067): the team reads them, owners/managers change them; client viewers can't see them.
+    await db.as(user(alice), async (q) => {
+      await q("update client_alert_settings set spike_factor_pct = 300, disabled_kinds = '{spend_spike}' where client_id = $1", [clientA1]);
+      expect((await q("select spike_factor_pct, disabled_kinds from client_alert_settings where client_id = $1", [clientA1]))[0])
+        .toEqual({ spike_factor_pct: 300, disabled_kinds: ["spend_spike"] });
+    });
+    expect(await db.as(user(carol), (q) => q("select client_id from client_alert_settings"))).toEqual([]);
+    expect(await db.as(user(bob), (q) => q("select client_id from client_alert_settings where workspace_id = $1", [wsA]))).toEqual([]);
+    await expect(db.as(user(alice), (q) => q("update client_alert_settings set disabled_kinds = '{not_a_kind}' where client_id = $1", [clientA1])))
+      .rejects.toThrow(/check constraint/);
+    await expect(db.as(user(alice), (q) => q("update client_alert_settings set break_even_days = 8 where client_id = $1", [clientA1])))
+      .rejects.toThrow(/check constraint/);
     // The email switch is each person's own, default on.
     await db.as(user(alice), async (q) => {
       expect((await q("select alerts_email from notification_settings")).map((r) => r.alerts_email)).toEqual([true]);

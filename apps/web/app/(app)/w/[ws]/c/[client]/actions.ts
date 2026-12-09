@@ -13,6 +13,7 @@ import { GOOGLE_OAUTH_COOKIE, META_OAUTH_COOKIE, OAUTH_MAX_AGE_SECONDS, SNAPCHAT
 import { syncClientStore } from "@/lib/store";
 import { serverDb } from "@/lib/server-db";
 import { loadToday } from "@/lib/today";
+import { parseAlertSettingsForm } from "@/lib/alerts";
 import { marginToBasisPoints } from "@/lib/break-even";
 import { syncClientAds } from "@/lib/tiktok-sync";
 
@@ -323,6 +324,27 @@ export async function saveMargin(formData: FormData) {
     entity_type: "client", entity_id: client, metadata: { gross_margin_pct: pct },
   });
   redirect(`${base}?pm=saved#profit`);
+}
+
+/** Save the client's alert settings (ADR-067; owners/managers, RLS enforces it too). */
+export async function saveAlertSettings(formData: FormData) {
+  const ws = String(formData.get("ws"));
+  const client = String(formData.get("client"));
+  const base = `/w/${ws}/c/${client}`;
+  const access = await clientAccess(ws, client);
+  if (!access.canManage) redirect(`${base}?e=forbidden#alert-settings`);
+  const row = parseAlertSettingsForm((name) => (formData.has(name) ? String(formData.get(name)) : null));
+  if (!row) redirect(`${base}?e=alert_settings#alert-settings`);
+  const { error } = await access.supabase.from("client_alert_settings").upsert(
+    { client_id: client, workspace_id: ws, ...row, updated_by: access.user.id, updated_at: new Date().toISOString() },
+    { onConflict: "client_id" },
+  );
+  if (error) redirect(`${base}?e=alert_settings#alert-settings`);
+  await access.supabase.from("audit_log").insert({
+    workspace_id: ws, actor_kind: "user", actor_user_id: access.user.id, action: "alert_settings.updated",
+    entity_type: "client", entity_id: client, metadata: row,
+  });
+  redirect(`${base}?as=saved#alert-settings`);
 }
 
 /** Which sales count as this client's purchase value (website / in-app / TikTok Shop; owners/managers). */

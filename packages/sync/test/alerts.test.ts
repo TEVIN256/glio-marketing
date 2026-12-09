@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TestDb, service, superuser, user } from "@glio/db/test-harness";
 import { addDays } from "@glio/core";
-import { type SqlExecutor, breakEvenRule, detectAlerts, detectStoreAlerts, marginBasisPoints, orderRules, spendRules } from "../src/index.ts";
+import { type SqlExecutor, DEFAULT_ALERT_SETTINGS, breakEvenRule, detectAlerts, detectStoreAlerts, marginBasisPoints, orderRules, spendRules } from "../src/index.ts";
 
 /** Daily alerts (ADR-063). SYNTHETIC data only. */
 let db: TestDb;
@@ -314,5 +314,36 @@ describe("overall ROAS below break-even (ADR-066)", () => {
     const hits = created.filter((a) => a.kind === "store_below_break_even");
     expect(hits.map((a) => a.store_connection_id)).toEqual([losing]);
     expect(hits[0]!.details).toMatchObject({ currency: "SAR", spend_minor: "145000", value_minor: "300000", gross_margin_pct: "40.00", days: 3 });
+  });
+});
+
+describe("per-client alert settings (ADR-067)", () => {
+  it("rules take the client's thresholds", () => {
+    const week = Array(7).fill(SAR(100)) as bigint[];
+    expect(spendRules(week, SAR(250), "SAR", { spikeFactorPct: 300, spikeMinMajor: 100 })).toEqual([]); // 2.5x < 3x
+    expect(spendRules(week, SAR(300), "SAR", { spikeFactorPct: 300, spikeMinMajor: 100 }).map((a) => a.kind)).toEqual(["spend_spike"]);
+    expect(spendRules(week, SAR(300), "SAR", { spikeFactorPct: 200, spikeMinMajor: 500 })).toEqual([]); // under the minimum
+    expect(spendRules(week, SAR(150), "SAR", { spikeFactorPct: 150, spikeMinMajor: 100 }).map((a) => a.kind)).toEqual(["spend_spike"]);
+    expect(orderRules(Array(7).fill(2) as number[], { orders: 0, cancelled: 0 }, 14).map((a) => a.kind)).toEqual(["orders_stopped"]);
+    expect(orderRules(Array(7).fill(2) as number[], { orders: 0, cancelled: 0 })).toEqual([]); // default 35
+    const loss = { spend: SAR(100), value: SAR(100) };
+    expect(breakEvenRule(Array(5).fill(loss), 4000, "SAR", "40.00", 300)[0]!.details.days).toBe(5);
+    expect(breakEvenRule([loss, loss], 4000, "SAR", "40.00", 300)).toEqual([]); // 200 < 300
+    expect(breakEvenRule([loss, loss], 4000, "SAR", "40.00", 150).map((a) => a.kind)).toEqual(["below_break_even"]);
+    expect(DEFAULT_ALERT_SETTINGS).toMatchObject({ spikeFactorPct: 200, spikeMinMajor: 100, breakEvenDays: 3, breakEvenMinSpendMajor: 300, ordersMinPrior: 35 });
+  });
+
+  it("a kind switched off for a client isn't recorded; other clients are unaffected", async () => {
+    const day = addDays(DAY, 5); // a fresh day: nothing recorded yet
+    const [c] = await exec.query("insert into clients (workspace_id, name) values ($1, 'Test Client AS1') returning id", [ws]);
+    const [st] = await exec.query(
+      `insert into store_connections (workspace_id, client_id, platform, external_store_id, name, currency, status, last_error_code, last_synced_at)
+       values ($1, $2, 'zid', 'st-AS1', 'Test Store AS1', 'SAR', 'needs_reauth', 'ZID_UNAUTHORIZED', now()) returning id`, [ws, c!.id]);
+    const before = await detectStoreAlerts(exec, { day });
+    expect(before.some((a) => a.store_connection_id === st!.id && a.kind === "store_sync_failing")).toBe(true);
+    await db.as(superuser, (q) => q("insert into client_alert_settings (workspace_id, client_id, disabled_kinds) values ($1, $2, '{store_sync_failing}')", [ws, c!.id]));
+    const after = await detectStoreAlerts(exec, { day: addDays(day, 1) });
+    expect(after.some((a) => a.store_connection_id === st!.id)).toBe(false);
+    expect(after.some((a) => a.kind === "store_sync_failing")).toBe(true); // ST5-like stores of other clients still alert
   });
 });

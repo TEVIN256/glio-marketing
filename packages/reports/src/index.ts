@@ -7,6 +7,7 @@ export * from "./snapshot.ts";
 export { ClaudeCommentaryModel, DEFAULT_COMMENTARY_MODEL } from "./claude.ts";
 export * from "./email.ts";
 export * from "./mailer.ts";
+export * from "./whatsapp.ts";
 export * from "./deliver.ts";
 export * from "./notify.ts";
 export * from "./shares.ts";

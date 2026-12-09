@@ -35,6 +35,8 @@ const EXPECTED_COLUMNS: Array<[string, string]> = [
   ["pending_ad_connections", "token_expires_at"], // 0024
   ["workspaces", "require_two_step"], // 0028
   ["notification_settings", "alerts_email"], // 0029
+  ["notification_settings", "whatsapp_number"], // 0036
+  ["client_alert_deliveries", "channel"], // 0036
   ["client_alerts", "store_connection_id"], // 0030
 ];
 /** Foreign keys to auth.users that must be gone after migration 0018 (they would block account deletion). */

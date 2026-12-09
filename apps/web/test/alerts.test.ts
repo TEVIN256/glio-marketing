@@ -149,3 +149,28 @@ describe("current alerts (review fix)", () => {
     expect(out.map((r) => [r.ad_account_id, r.date])).toEqual([["b", "2026-12-08"]]);
   });
 });
+
+describe("WhatsApp alerts (ADR-071)", () => {
+  it("numbers are stored in international form; Saudi numbers must be mobiles", async () => {
+    const { normalizeWhatsAppNumber } = await import("@/lib/whatsapp");
+    expect(normalizeWhatsAppNumber("050 000 0004")).toBe("+966500000004");
+    expect(normalizeWhatsAppNumber("500000004")).toBe("+966500000004");
+    expect(normalizeWhatsAppNumber("00966500000004")).toBe("+966500000004");
+    expect(normalizeWhatsAppNumber("+966 50-000-0004")).toBe("+966500000004");
+    expect(normalizeWhatsAppNumber("٠٥٠٠٠٠٠٠٠٤")).toBe("+966500000004");
+    expect(normalizeWhatsAppNumber("+447700900004")).toBe("+447700900004");
+    expect(normalizeWhatsAppNumber("+966110000004")).toBeNull(); // a landline
+    expect(normalizeWhatsAppNumber("12345")).toBeNull();
+    expect(normalizeWhatsAppNumber("not a number")).toBeNull();
+  });
+
+  it("the message says how many alerts (and how many urgent) and which workspace, nothing about clients", async () => {
+    const { alertCountPhrase, whatsappAlertParams } = await import("@/lib/whatsapp");
+    expect([1, 2, 3, 10, 11].map(alertCountPhrase)).toEqual([
+      "تنبيه جديد يحتاج انتباهك", "تنبيهان جديدان يحتاجان انتباهك", "3 تنبيهات جديدة تحتاج انتباهك",
+      "10 تنبيهات جديدة تحتاج انتباهك", "11 تنبيهًا جديدًا يحتاج انتباهك",
+    ]);
+    expect(whatsappAlertParams({ workspaceName: "Test Agency", items: [{ kind: "orders_stopped" }, { kind: "spend_spike" }] }))
+      .toEqual(["تنبيهان جديدان يحتاجان انتباهك (العاجل منها: 1)", "Test Agency"]);
+  });
+});

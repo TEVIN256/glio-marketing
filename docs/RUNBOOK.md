@@ -101,6 +101,7 @@ Open http://localhost:3000. `/` is the public company website (with `/privacy` a
 - Shown on the client page ("Needs attention") and as a badge on the workspace's client tiles, to the GLIO team (not client viewers). Emailed once to owners and managers (Arabic then English); an alert that continues the next day is shown, not emailed again. Alerts older than 2 days are not emailed; rows are deleted after 90 days.
 - Each person turns the email on/off per workspace under Your account → Emails (`notification_settings.alerts_email`; no row = on). The same section has the approvals email switch.
 - Logs: `daily_job` (`alerts`, `alertsNotified`), `alerts_notified` / `alerts_notify_failed`; audit `alerts.notified`.
+- WhatsApp (ADR-071): off until `WHATSAPP_ACCESS_TOKEN` and `WHATSAPP_PHONE_NUMBER_ID` are set in Vercel (see "WhatsApp alerts setup"). Then each owner/manager turns it on under Your account → Emails, enters their number and can send a test message (one a minute). Logs: `alerts_notified` (`whatsappSent`, `whatsappFailed`, `errors`), `whatsapp_test_sent` / `whatsapp_test_failed`, `whatsapp_not_configured`.
 - Who got each alert email: `client_alert_deliveries` (ADR-070). An alert stays unannounced (`notified_at` empty) until every owner/manager who wants the emails has it; each run (08:00 and 08:30 Riyadh) retries only the people still missing it, for up to 2 days.
 - To see a day's alerts: `select kind, date, details, notified_at from client_alerts where client_id = '<id>' order by date desc;` (service role / SQL editor).
 - Below break-even (ADR-065): for clients with a gross margin, an ad account whose ROAS (purchase value from the client's chosen sources, as in reports) was below break-even (100 / margin%) on each of the last 3 days and in total, with at least 300 spent in its currency.
@@ -638,6 +639,28 @@ select
   (select pg_get_constraintdef(oid) like '%orders_dropped%' from pg_constraint
     where conrelid = 'public.client_alert_settings'::regclass and conname = 'client_alert_settings_disabled_kinds_check') as settings_ok, -- expect true
   (select count(*) from pg_policies where schemaname = 'public')                                                       as policies;    -- expect 102
+```
+
+### WhatsApp alerts setup (ADR-071)
+
+1. In Meta Business Suite (business.facebook.com) for GLIO's business: WhatsApp Accounts → create a WhatsApp Business account, add a phone number that isn't used in the WhatsApp app, verify it, and set the display name "GLIO". Add a payment method (messages are charged per message).
+2. WhatsApp Manager → Message templates → Create template: category **Utility**, name `glio_alerts`, language **Arabic**, body:
+   `GLIO: {{1}} في مساحة العمل {{2}}. افتح GLIO لرؤية التفاصيل: https://www.glioagency.org`
+   Samples: {{1}} = `3 تنبيهات جديدة تحتاج انتباهك`, {{2}} = `وكالة تجريبية`. Submit and wait for "Active".
+3. Business settings → Users → System users: add a system user (Admin), assign it the WhatsApp account (full control) and the app, and generate a token with `whatsapp_business_messaging` and `whatsapp_business_management`, no expiry.
+4. Vercel → Settings → Environment Variables (Production): `WHATSAPP_ACCESS_TOKEN` (Sensitive) and `WHATSAPP_PHONE_NUMBER_ID` (WhatsApp Manager → Phone numbers → the number's id, digits only). Redeploy.
+5. On Your account → Emails: tick "Alerts on WhatsApp", enter your number, save, press "Send a test message". Errors show a code: WHATSAPP_TEMPLATE_MISSING = template not approved yet or another name/language; WHATSAPP_TOKEN_EXPIRED = new token; WHATSAPP_UNDELIVERABLE = the number isn't on WhatsApp.
+
+### Diagnostic for 20261211000001_whatsapp_alerts
+
+```sql
+select
+  (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'notification_settings'
+     and column_name in ('alerts_whatsapp', 'whatsapp_number', 'whatsapp_test_at'))                                as new_columns,  -- expect 3
+  exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'client_alert_deliveries'
+     and column_name = 'channel')                                                                                   as channel_ok,   -- expect true
+  has_column_privilege('authenticated', 'public.notification_settings', 'whatsapp_test_at', 'UPDATE')               as user_can_reset_test, -- expect false
+  (select count(*) from pg_policies where schemaname = 'public')                                                    as policies;     -- expect 104
 ```
 
 ### Diagnostic for 20261210000006_alert_deliveries

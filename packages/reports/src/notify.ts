@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { SqlExecutor } from "@glio/sync";
 import type { Mailer } from "./mailer.ts";
+import type { WhatsAppSender } from "./whatsapp.ts";
 
 /**
  * "Changes waiting for your approval" emails to a workspace's owners and
@@ -46,6 +47,11 @@ export interface NotifyResult {
   recipients: number;
   sent: number;
   failed: number;
+  /** Alerts only (ADR-071): WhatsApp messages, counted apart from the emails in sent/failed. */
+  whatsappSent?: number;
+  whatsappFailed?: number;
+  /** Error codes of failed sends (never the message text), for the logs. */
+  errors?: string[];
 }
 
 /**
@@ -224,6 +230,11 @@ export interface AlertNotifyDeps {
   from: string;
   replyTo: string;
   render: (args: { workspaceId: string; workspaceName: string; items: AlertItem[] }) => RenderedNotification;
+  /** WhatsApp (ADR-071), when configured: the sender and the template's body variables for a person's alerts. */
+  whatsapp?: {
+    sender: WhatsAppSender;
+    render: (args: { workspaceId: string; workspaceName: string; items: AlertItem[] }) => string[];
+  };
 }
 
 /** Alerts older than this (in days) are no longer emailed (they'd arrive out of date); they stay visible in GLIO. */
@@ -231,10 +242,12 @@ export const ALERT_EMAIL_MAX_AGE_DAYS = 2;
 
 /**
  * "Needs attention" emails (ADR-063): every alert not yet announced, from the last ALERT_EMAIL_MAX_AGE_DAYS days,
- * to the workspace's owners and managers who haven't turned these emails off (notification_settings.alerts_email).
- * One email per person and workspace, with only the alerts that person hasn't had (client_alert_deliveries,
- * ADR-070): if one person's email fails, the next run retries it for them without emailing the others again.
- * An alert is marked as announced once everyone who should get it has it, or when nobody needs telling.
+ * to the workspace's owners and managers who haven't turned these emails off (notification_settings.alerts_email),
+ * and on WhatsApp to those who turned that on (alerts_whatsapp, ADR-071; only when WhatsApp is configured).
+ * One message per person, channel and workspace, with only the alerts that person hasn't had on that channel
+ * (client_alert_deliveries, ADR-070): a failed send is retried at the next run for that person and channel only.
+ * An alert is marked as announced once every person and channel that should get it has it, or when nobody needs
+ * telling.
  */
 export async function notifyClientAlerts(deps: AlertNotifyDeps, args: { today: string }): Promise<NotifyResult[]> {
   const items = (await deps.db.query(
@@ -255,56 +268,77 @@ export async function notifyClientAlerts(deps: AlertNotifyDeps, args: { today: s
     const wsItems = items.filter((i) => i.workspace_id === ws);
     const ids = wsItems.map((i) => i.id);
     const [workspace] = await deps.db.query("select name from public.workspaces where id = $1", [ws]);
+    const workspaceName = (workspace?.name as string | undefined) ?? "";
     const people = await deps.db.query(
-      `select u.id, u.email from public.memberships m
+      `select u.id, case when coalesce(s.alerts_email, true) then u.email end as email,
+              case when coalesce(s.alerts_whatsapp, false) then s.whatsapp_number end as whatsapp
+       from public.memberships m
        join auth.users u on u.id = m.user_id
        left join public.notification_settings s on s.workspace_id = m.workspace_id and s.user_id = m.user_id
-       where m.workspace_id = $1 and m.role in ('owner', 'manager') and coalesce(s.alerts_email, true) and u.email is not null
+       where m.workspace_id = $1 and m.role in ('owner', 'manager')
        order by u.email`,
       [ws],
     );
-    const had = new Set((await deps.db.query(
-      "select alert_id, user_id from public.client_alert_deliveries where alert_id = any($1::uuid[])", [ids],
-    )).map((d) => `${d.alert_id}:${d.user_id}`));
-    const result: NotifyResult = { workspaceId: ws, items: wsItems.length, recipients: people.length, sent: 0, failed: 0 };
-    const rendered = new Map<string, RenderedNotification>();
+    type Target = { userId: string; channel: "email" | "whatsapp"; to: string };
+    const targets: Target[] = [];
     for (const p of people) {
-      const mine = wsItems.filter((i) => !had.has(`${i.id}:${p.id}`));
+      if (p.email) targets.push({ userId: p.id, channel: "email", to: p.email });
+      if (p.whatsapp && deps.whatsapp) targets.push({ userId: p.id, channel: "whatsapp", to: p.whatsapp });
+    }
+    const had = new Set((await deps.db.query(
+      "select alert_id, user_id, channel from public.client_alert_deliveries where alert_id = any($1::uuid[])", [ids],
+    )).map((d) => `${d.alert_id}:${d.user_id}:${d.channel}`));
+    const recipients = new Set(targets.map((x) => x.userId)).size;
+    const result: NotifyResult = { workspaceId: ws, items: wsItems.length, recipients, sent: 0, failed: 0, whatsappSent: 0, whatsappFailed: 0 };
+    const errors = new Set<string>();
+    const emails = new Map<string, RenderedNotification>();
+    for (const x of targets) {
+      const mine = wsItems.filter((i) => !had.has(`${i.id}:${x.userId}:${x.channel}`));
       if (mine.length === 0) continue;
       const mineIds = mine.map((i) => i.id);
       const key = mineIds.join(",");
-      const email = rendered.get(key) ?? deps.render({ workspaceId: ws, workspaceName: workspace?.name ?? "", items: mine });
-      rendered.set(key, email);
-      const batch = createHash("sha256").update(key).digest("hex").slice(0, 16);
       try {
-        await deps.mailer.send({
-          from: deps.from, to: p.email, replyTo: deps.replyTo, subject: email.subject, html: email.html, text: email.text,
-          idempotencyKey: `glio-alerts-${batch}-${p.id}`,
-        });
-      } catch {
-        result.failed++;
+        if (x.channel === "email") {
+          const email = emails.get(key) ?? deps.render({ workspaceId: ws, workspaceName, items: mine });
+          emails.set(key, email);
+          const batch = createHash("sha256").update(key).digest("hex").slice(0, 16);
+          await deps.mailer.send({
+            from: deps.from, to: x.to, replyTo: deps.replyTo, subject: email.subject, html: email.html, text: email.text,
+            idempotencyKey: `glio-alerts-${batch}-${x.userId}`,
+          });
+          result.sent++;
+        } else {
+          await deps.whatsapp!.sender.send({ to: x.to, params: deps.whatsapp!.render({ workspaceId: ws, workspaceName, items: mine }) });
+          result.whatsappSent!++;
+        }
+      } catch (err) {
+        if (x.channel === "email") result.failed++;
+        else result.whatsappFailed!++;
+        errors.add(typeof (err as { code?: unknown })?.code === "string" ? (err as { code: string }).code : "UNKNOWN");
         continue;
       }
-      result.sent++;
       await deps.db.query(
-        `insert into public.client_alert_deliveries (workspace_id, alert_id, user_id)
-         select $1::uuid, unnest($2::uuid[]), $3::uuid on conflict do nothing`,
-        [ws, mineIds, p.id],
+        `insert into public.client_alert_deliveries (workspace_id, alert_id, user_id, channel)
+         select $1::uuid, unnest($2::uuid[]), $3::uuid, $4 on conflict do nothing`,
+        [ws, mineIds, x.userId, x.channel],
       );
     }
-    // Announced = everyone who should get it now has it (with nobody to tell, at once).
+    if (errors.size) result.errors = [...errors];
+    // Announced = every person and channel that should get it has it (with nobody to tell, at once).
     await deps.db.query(
       `update public.client_alerts al set notified_at = now()
        where al.id = any($1::uuid[]) and al.notified_at is null
-         and not exists (select 1 from unnest($2::uuid[]) as u(id)
-                         where not exists (select 1 from public.client_alert_deliveries d where d.alert_id = al.id and d.user_id = u.id))`,
-      [ids, people.map((p) => p.id)],
+         and not exists (select 1 from unnest($2::uuid[], $3::text[]) as t(user_id, channel)
+                         where not exists (select 1 from public.client_alert_deliveries d
+                                           where d.alert_id = al.id and d.user_id = t.user_id and d.channel = t.channel))`,
+      [ids, targets.map((x) => x.userId), targets.map((x) => x.channel)],
     );
-    if (people.length === 0 || result.sent > 0) {
+    if (targets.length === 0 || result.sent > 0 || result.whatsappSent! > 0) {
       await deps.db.query(
         `insert into public.audit_log (workspace_id, actor_kind, actor_label, action, entity_type, entity_id, metadata)
          values ($1::uuid, 'system', 'notifier', 'alerts.notified', 'workspace', $1::text, $2)`,
-        [ws, JSON.stringify({ alerts: ids.length, recipients: people.length, sent: result.sent, failed: result.failed })],
+        [ws, JSON.stringify({ alerts: ids.length, recipients, sent: result.sent, failed: result.failed,
+          whatsapp_sent: result.whatsappSent, whatsapp_failed: result.whatsappFailed })],
       );
     }
     results.push(result);

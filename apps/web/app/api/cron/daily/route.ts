@@ -75,7 +75,7 @@ export async function GET(request: NextRequest) {
 
   // 3. Approval notifications
   result.notified = (await notifyApprovals()).map((r) => ({ workspace: r.workspaceId, items: r.items, sent: r.sent, failed: r.failed }));
-  result.alertsNotified = (await notifyAlerts(today)).map((r) => ({ workspace: r.workspaceId, alerts: r.items, sent: r.sent, failed: r.failed }));
+  result.alertsNotified = (await notifyAlerts(today)).map((r) => ({ workspace: r.workspaceId, alerts: r.items, sent: r.sent, failed: r.failed, whatsappSent: r.whatsappSent, whatsappFailed: r.whatsappFailed, errors: r.errors }));
   result.expiring = (await notifyExpiringTokens()).map((r) => ({ workspace: r.workspaceId, accounts: r.items, sent: r.sent, failed: r.failed }));
 
   // 4. Scheduled report emails

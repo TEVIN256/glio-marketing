@@ -712,5 +712,20 @@ describe("daily alerts (0029, ADR-063; stores 0030, ADR-064)", () => {
       await q("update notification_settings set alerts_email = false where user_id = $1", [alice]);
       expect((await q("select alerts_email from notification_settings")).map((r) => r.alerts_email)).toEqual([false]);
     });
+    // WhatsApp (0036, ADR-071): own number, international format, required while on; the test-message clock is the server's.
+    await db.as(user(alice), (q) => q("update notification_settings set alerts_whatsapp = true, whatsapp_number = '+966500000001' where user_id = $1", [alice]));
+    await expect(db.as(user(alice), (q) => q("update notification_settings set whatsapp_number = '0500000001' where user_id = $1", [alice])))
+      .rejects.toThrow(/check constraint/);
+    await expect(db.as(user(alice), (q) => q("update notification_settings set whatsapp_number = null where user_id = $1", [alice])))
+      .rejects.toThrow(/check constraint/);
+    await expect(db.as(user(alice), (q) => q("update notification_settings set whatsapp_test_at = null where user_id = $1", [alice])))
+      .rejects.toThrow(/permission denied/);
+    await db.as(service, (q) => q("update notification_settings set whatsapp_test_at = now() where user_id = $1", [alice]));
+    // Saving from the app is an upsert that sets every column it sends, the keys included.
+    await db.as(user(alice), (q) => q(
+      `insert into notification_settings (workspace_id, user_id, approvals_email, alerts_whatsapp, whatsapp_number) values ($1, $2, true, false, null)
+       on conflict (workspace_id, user_id) do update set workspace_id = excluded.workspace_id, user_id = excluded.user_id,
+         approvals_email = excluded.approvals_email, alerts_whatsapp = excluded.alerts_whatsapp, whatsapp_number = excluded.whatsapp_number`, [wsA, alice]));
+    expect(await db.as(user(bob), (q) => q("select whatsapp_number from notification_settings where user_id = $1", [alice]))).toEqual([]);
   });
 });

@@ -6,7 +6,7 @@ import { serverDb } from "@/lib/server-db";
 import { TwoStepSetup } from "@/components/app/TwoStepSetup";
 import { requireUser } from "@/lib/supabase/server";
 import { MAX_AUTHENTICATORS, verifiedAuthenticators } from "@/lib/two-step";
-import { deleteMyAccount, saveEmailSettings } from "./actions";
+import { deleteMyAccount, saveEmailSettings, sendWhatsAppTest } from "./actions";
 import { removeTwoStepDevice } from "./two-step-actions";
 import { switchCalendar } from "@/app/actions";
 import { CALENDARS, dateFormat } from "@/lib/dates";
@@ -26,10 +26,12 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
   const [{ data: wsRows }, { data: settings }] = wsIds.length
     ? await Promise.all([
       supabase.from("workspaces").select("id, name").in("id", wsIds).order("name"),
-      supabase.from("notification_settings").select("workspace_id, approvals_email, alerts_email").eq("user_id", user.id),
+      supabase.from("notification_settings").select("workspace_id, approvals_email, alerts_email, alerts_whatsapp, whatsapp_number").eq("user_id", user.id),
     ])
     : [{ data: [] }, { data: [] }];
   const setting = (ws: string) => (settings ?? []).find((x) => x.workspace_id === ws);
+  const whatsapp = env.whatsappConfigured();
+  const savedNumber = ((settings ?? []).find((x) => x.alerts_whatsapp && x.whatsapp_number)?.whatsapp_number as string | undefined) ?? "";
   const calName = { gregorian: t.calendarGregorian, both: t.calendarBoth, hijri: t.calendarHijri };
   const done = { on: t.twoStepEnabled, added: t.twoStepAdded, removed: t.twoStepRemoved, off: t.twoStepTurnedOff }[q.ts ?? ""];
   const removeError = { format: t.twoStepFormat, code: t.twoStepBadCode, rate: t.twoStepRate, failed: t.twoStepFailed, required: t.twoStepKeepOne }[q.tse ?? ""];
@@ -94,23 +96,40 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
         <h2 id="emails-h">{t.emailsTitle}</h2>
         {q.em === "saved" && <p className="notice" role="status">{t.emailsSaved}</p>}
         {q.e === "emails" && <p className="notice error" role="alert">{t.emailsError} {q.code && <code className="num">({q.code})</code>}</p>}
+        {q.wa === "sent" && <p className="notice" role="status">{t.whatsappTestSent.replace("{number}", savedNumber)}</p>}
+        {q.e === "whatsapp_number" && <p className="notice error" role="alert">{t.whatsappBadNumber}</p>}
+        {q.e === "wa_wait" && <p className="notice error" role="alert">{t.whatsappTestWait}</p>}
+        {q.e === "wa_no_number" && <p className="notice error" role="alert">{t.whatsappTestNoNumber}</p>}
+        {q.e === "wa_test" && <p className="notice error" role="alert">{t.whatsappTestError} {q.code && <code className="num">({q.code})</code>}</p>}
         {(wsRows ?? []).length === 0 ? <p className="muted">{t.emailsNone}</p> : (
           <form className="stack" action={saveEmailSettings}>
             <p className="muted">{t.emailsIntro}</p>
             <table className="data-table">
-              <thead><tr><th>{t.workspaces}</th><th>{t.emailsApprovals}</th><th>{t.emailsAlerts}</th></tr></thead>
+              <thead><tr><th>{t.workspaces}</th><th>{t.emailsApprovals}</th><th>{t.emailsAlerts}</th>{whatsapp && <th>{t.whatsappColumn}</th>}</tr></thead>
               <tbody>
                 {(wsRows ?? []).map((w) => (
                   <tr key={w.id}>
                     <td><bdi>{w.name}</bdi><input type="hidden" name="ws" value={w.id} /></td>
                     <td><input type="checkbox" name={`approvals_${w.id}`} aria-label={`${t.emailsApprovals}: ${w.name}`} defaultChecked={setting(w.id)?.approvals_email ?? true} /></td>
                     <td><input type="checkbox" name={`alerts_${w.id}`} aria-label={`${t.emailsAlerts}: ${w.name}`} defaultChecked={setting(w.id)?.alerts_email ?? true} /></td>
+                    {whatsapp && <td><input type="checkbox" name={`whatsapp_${w.id}`} aria-label={`${t.whatsappColumn}: ${w.name}`} defaultChecked={setting(w.id)?.alerts_whatsapp ?? false} /></td>}
                   </tr>
                 ))}
               </tbody>
             </table>
+            {whatsapp ? (
+              <div className="stack">
+                <label htmlFor="whatsapp_number">{t.whatsappNumber}</label>
+                <input id="whatsapp_number" name="whatsapp_number" type="tel" inputMode="tel" autoComplete="tel" dir="ltr" maxLength={20}
+                  defaultValue={savedNumber} placeholder="+9665XXXXXXXX" className="num" />
+                <p className="fine-print">{t.whatsappNumberHint}</p>
+              </div>
+            ) : <p className="fine-print">{t.whatsappNotSetUp}</p>}
             <div><button type="submit">{t.emailsSave}</button></div>
           </form>
+        )}
+        {whatsapp && savedNumber && (
+          <form action={sendWhatsAppTest}><button type="submit" className="secondary">{t.whatsappTest}</button></form>
         )}
       </section>
 

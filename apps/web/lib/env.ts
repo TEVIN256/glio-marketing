@@ -59,6 +59,13 @@ export const env = {
   reportsFrom: () => process.env.REPORTS_FROM || "GLIO Reports <reports@glioagency.org>",
   reportsReplyTo: () => process.env.REPORTS_REPLY_TO || "info@glioagency.org",
   appUrl: () => (process.env.APP_URL || "https://www.glioagency.org").replace(/\/$/, ""),
+  /** WhatsApp alerts (ADR-071), Meta's WhatsApp Business Cloud API. The token is SERVER ONLY (Vercel, Sensitive). */
+  whatsappAccessToken: () => process.env.WHATSAPP_ACCESS_TOKEN ?? "",
+  whatsappPhoneNumberId: () => process.env.WHATSAPP_PHONE_NUMBER_ID ?? "",
+  whatsappConfigured: () => Boolean(process.env.WHATSAPP_ACCESS_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID),
+  whatsappTemplate: () => process.env.WHATSAPP_TEMPLATE || "glio_alerts",
+  whatsappLanguage: () => process.env.WHATSAPP_TEMPLATE_LANGUAGE || "ar",
+  whatsappGraphVersion: () => process.env.WHATSAPP_GRAPH_VERSION || undefined,
   /** Vercel sends it as "Authorization: Bearer <CRON_SECRET>" to cron routes. SERVER ONLY. */
   cronSecret: () => process.env.CRON_SECRET ?? "",
 };

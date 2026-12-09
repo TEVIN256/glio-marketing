@@ -21,7 +21,8 @@ When an item is built, move its outcome to `DECISIONS.md` (ADR) and `RUNBOOK.md`
   month picks or scheduling by Hijri month (2026-12-09).
 
 - **Daily alerts (built 2026-12-09, ADR-063; store alerts ADR-064; below break-even ADR-065, overall ADR-066;
-  per-client settings ADR-067; orders dropped ADR-068).** Next if asked: alerts by WhatsApp.
+  per-client settings ADR-067; orders dropped ADR-068; review fixes ADR-069/070; WhatsApp ADR-071, waiting for the
+  owner's WhatsApp Business setup).** Next if asked: per-client detail in WhatsApp (would need a verified number first).
 
 - **Onboarding (built 2026-12-05, ADR-049; Excel handover 2026-12-07, ADR-057).** Next if useful: checks for
   GA4 property settings and Merchant Center feed via their APIs (needs extra Google scopes).

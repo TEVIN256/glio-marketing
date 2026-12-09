@@ -52,7 +52,7 @@ export async function GET(request: NextRequest) {
   } catch (err) {
     alerts = { error: describeError(err).code };
   }
-  const alertsNotified = (await notifyAlerts(todayIn("Asia/Riyadh"))).map((r) => ({ workspace: r.workspaceId, alerts: r.items, sent: r.sent, failed: r.failed }));
+  const alertsNotified = (await notifyAlerts(todayIn("Asia/Riyadh"))).map((r) => ({ workspace: r.workspaceId, alerts: r.items, sent: r.sent, failed: r.failed, whatsappSent: r.whatsappSent, whatsappFailed: r.whatsappFailed, errors: r.errors }));
   console.info(JSON.stringify({ event: "daily_store_job", stores, alerts, alertsNotified }));
   return NextResponse.json({ stores, alerts, alertsNotified });
 }

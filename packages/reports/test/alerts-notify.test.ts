@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TestDb, user } from "@glio/db/test-harness";
 import type { SqlExecutor } from "@glio/sync";
-import { type AlertItem, type MailMessage, type Mailer, notifyClientAlerts } from "../src/index.ts";
+import { type AlertItem, type MailMessage, type Mailer, type WhatsAppMessage, type WhatsAppSender, notifyClientAlerts } from "../src/index.ts";
 
 /** Daily alert emails (ADR-063): owners and managers who want them, once per alert, recent alerts only. SYNTHETIC. */
 
@@ -125,5 +125,51 @@ describe("store alert emails (ADR-064)", () => {
       ["orders_stopped", "zid", "Test Store AN", "an-store", true, false],
       ["sync_failing", "tiktok", "Test Account AN", "an-1", false, true],
     ]);
+  });
+});
+
+class FakeWhatsApp implements WhatsAppSender {
+  sent: WhatsAppMessage[] = [];
+  constructor(private fail = false) {}
+  async send(m: WhatsAppMessage) {
+    if (this.fail) throw Object.assign(new Error("send failed"), { code: "WHATSAPP_UNDELIVERABLE" });
+    this.sent.push(m);
+    return { id: `wamid_${this.sent.length}` };
+  }
+}
+
+describe("alerts on WhatsApp (ADR-071)", () => {
+  const withWa = (mailer: Mailer, wa: WhatsAppSender) => ({
+    ...deps(mailer),
+    whatsapp: { sender: wa, render: (a: { workspaceName: string; items: AlertItem[] }) => [`${a.items.length} new`, a.workspaceName] },
+  });
+
+  it("go to people who turned them on, separately from email; a failed message is retried on WhatsApp only", async () => {
+    await db.as(user(owner), (q) => q(
+      `insert into notification_settings (workspace_id, user_id, alerts_whatsapp, whatsapp_number) values ($1, $2, true, '+966500000002')
+       on conflict (workspace_id, user_id) do update set alerts_whatsapp = true, whatsapp_number = '+966500000002'`, [ws, owner]));
+    const [row] = await alert("below_break_even", "2026-12-09");
+    const mail = new FakeMailer();
+    const [r] = await notifyClientAlerts(withWa(mail, new FakeWhatsApp(true)), { today: TODAY });
+    expect(r).toMatchObject({ items: 1, recipients: 1, sent: 1, failed: 0, whatsappSent: 0, whatsappFailed: 1, errors: ["WHATSAPP_UNDELIVERABLE"] });
+    expect(mail.sent.map((m) => m.to)).toEqual(["alert-owner@example.test"]);
+
+    const mail2 = new FakeMailer();
+    const wa = new FakeWhatsApp();
+    const [again] = await notifyClientAlerts(withWa(mail2, wa), { today: TODAY });
+    expect(again).toMatchObject({ sent: 0, whatsappSent: 1 });
+    expect(mail2.sent).toEqual([]); // the email isn't sent twice
+    expect(wa.sent).toEqual([{ to: "+966500000002", params: ["1 new", "Test Agency AN"] }]);
+    expect((await exec.query("select channel from client_alert_deliveries where alert_id = $1 order by channel", [row!.id])).map((d) => d.channel))
+      .toEqual(["email", "whatsapp"]);
+    expect(await notifyClientAlerts(withWa(new FakeMailer(), new FakeWhatsApp()), { today: TODAY })).toEqual([]);
+  });
+
+  it("without WhatsApp configured, a WhatsApp setting doesn't hold the alert back", async () => {
+    const [row] = await alert("delivery_stopped", "2026-12-09");
+    const [r] = await notifyClientAlerts(deps(new FakeMailer()), { today: TODAY });
+    expect(r).toMatchObject({ sent: 1, whatsappSent: 0, whatsappFailed: 0 });
+    const [done] = await exec.query("select notified_at from client_alerts where id = $1", [row!.id]);
+    expect(done!.notified_at).not.toBeNull();
   });
 });

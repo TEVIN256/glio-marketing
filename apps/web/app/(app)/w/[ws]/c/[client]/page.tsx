@@ -8,8 +8,8 @@ import { breakEvenRoas, marginToBasisPoints, profitAfterAds, standing } from "@/
 import { HOUR_METRICS, type HourMetric, loadToday } from "@/lib/today";
 import { summarize as summarizeOnboarding } from "@/lib/onboarding";
 import { DateRange } from "@/components/app/DateRange";
-import { SeasonBar } from "@/components/app/SeasonBar";
-import { hijriMonthKey, hijriMonthPeriod, hijriShortcuts, parseCompare, parseHijriMonthKey } from "@/lib/seasons";
+import { CompareBar } from "@/components/app/CompareBar";
+import { parseCompare } from "@/lib/seasons";
 import { Kpi } from "@/components/app/Kpi";
 import { PageHeader } from "@/components/app/PageHeader";
 import { TrendChart } from "@/components/app/TrendChart";
@@ -52,20 +52,15 @@ export default async function ClientDashboard({
   const today = todayIn("Asia/Riyadh");
   const preset = PRESET_KEYS.includes(q.p as PresetKey) ? (q.p as PresetKey) : null;
   const custom = ISO.test(q.from ?? "") && ISO.test(q.to ?? "") && q.to! >= q.from! ? { from: q.from!, to: q.to! } : null;
-  // A Hijri month (?h=1447-09, ADR-061), up to yesterday.
-  const hKey = parseHijriMonthKey(q.h);
-  const hPeriod = !preset && hKey ? hijriMonthPeriod(hKey.y, hKey.m, today) : null;
-  const period: Period = preset ? presetPeriod(preset, today)
-    : hPeriod ? { from: hPeriod.from, to: hPeriod.to } : custom ?? presetPeriod("30d", today);
-  const activeHijri = hPeriod && hKey ? hijriMonthKey(hKey.y, hKey.m) : null;
-  const activePreset = activeHijri ? null : matchPreset(period, today);
+  const period: Period = preset ? presetPeriod(preset, today) : custom ?? presetPeriod("30d", today);
+  const activePreset = matchPreset(period, today);
   // What the figures are compared with: the period just before (default) or the same Hijri dates last year.
   const compare = parseCompare(q.cmp);
   const keepCmp: Record<string, string> = compare === "hijri_year" ? { cmp: "hy" } : {};
   const requestedMetric: ChartMetric = CHART_METRICS.includes(q.m as ChartMetric) ? (q.m as ChartMetric) : "spend";
   const base = `/w/${ws}/c/${client}`;
   const keepRange: Record<string, string> = {
-    ...(activePreset ? { p: activePreset } : activeHijri ? { h: activeHijri } : { from: period.from, to: period.to }), ...keepCmp,
+    ...(activePreset ? { p: activePreset } : { from: period.from, to: period.to }), ...keepCmp,
   };
   const hourMetric: HourMetric = HOUR_METRICS.includes(q.hm as HourMetric) ? (q.hm as HourMetric) : "spend";
   const keepAll: Record<string, string> = { ...keepRange, ...(requestedMetric === "spend" ? {} : { m: requestedMetric }) };
@@ -326,14 +321,11 @@ export default async function ClientDashboard({
         keep={{ ...(metric === "spend" ? {} : { m: metric }), ...keepCmp }}
         labels={{ "7d": t.p7d, "14d": t.p14d, "30d": t.p30d, "90d": t.p90d, mtd: t.pmtd, lastm: t.plastm, custom: t.customRange, from: t.from, to: t.to, apply: t.apply }}
       />
-      <SeasonBar
+      <CompareBar
         basePath={base}
-        shortcuts={hijriShortcuts(today, lang)}
-        activeKey={activeHijri}
         compare={compare}
-        keepForMonths={{ ...(metric === "spend" ? {} : { m: metric }), ...keepCmp }}
-        keepForCompare={{ ...keepRange, ...(metric === "spend" ? {} : { m: metric }) }}
-        labels={{ hijriMonths: t.hijriMonths, soFar: t.hijriSoFar, compareWith: t.compareWith, previous: t.comparePrevious, hijriYear: t.compareHijriYear }}
+        keep={{ ...keepRange, ...(metric === "spend" ? {} : { m: metric }) }}
+        labels={{ compareWith: t.compareWith, previous: t.comparePrevious, hijriYear: t.compareHijriYear }}
       />
       {compare === "hijri_year" && (
         <div className={compareReady ? "notice" : "notice warn"} role="status">

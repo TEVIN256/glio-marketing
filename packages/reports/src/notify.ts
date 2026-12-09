@@ -232,8 +232,9 @@ export const ALERT_EMAIL_MAX_AGE_DAYS = 2;
 /**
  * "Needs attention" emails (ADR-063): every alert not yet announced, from the last ALERT_EMAIL_MAX_AGE_DAYS days,
  * to the workspace's owners and managers who haven't turned these emails off (notification_settings.alerts_email).
- * One email per person and workspace. Marked as announced when at least one email was sent, or when nobody needs
- * telling; if every send fails they are retried next time.
+ * One email per person and workspace, with only the alerts that person hasn't had (client_alert_deliveries,
+ * ADR-070): if one person's email fails, the next run retries it for them without emailing the others again.
+ * An alert is marked as announced once everyone who should get it has it, or when nobody needs telling.
  */
 export async function notifyClientAlerts(deps: AlertNotifyDeps, args: { today: string }): Promise<NotifyResult[]> {
   const items = (await deps.db.query(
@@ -262,24 +263,44 @@ export async function notifyClientAlerts(deps: AlertNotifyDeps, args: { today: s
        order by u.email`,
       [ws],
     );
+    const had = new Set((await deps.db.query(
+      "select alert_id, user_id from public.client_alert_deliveries where alert_id = any($1::uuid[])", [ids],
+    )).map((d) => `${d.alert_id}:${d.user_id}`));
     const result: NotifyResult = { workspaceId: ws, items: wsItems.length, recipients: people.length, sent: 0, failed: 0 };
-    if (people.length > 0) {
-      const email = deps.render({ workspaceId: ws, workspaceName: workspace?.name ?? "", items: wsItems });
-      const batch = createHash("sha256").update(ids.join(",")).digest("hex").slice(0, 16);
-      for (const p of people) {
-        try {
-          await deps.mailer.send({
-            from: deps.from, to: p.email, replyTo: deps.replyTo, subject: email.subject, html: email.html, text: email.text,
-            idempotencyKey: `glio-alerts-${batch}-${p.id}`,
-          });
-          result.sent++;
-        } catch {
-          result.failed++;
-        }
+    const rendered = new Map<string, RenderedNotification>();
+    for (const p of people) {
+      const mine = wsItems.filter((i) => !had.has(`${i.id}:${p.id}`));
+      if (mine.length === 0) continue;
+      const mineIds = mine.map((i) => i.id);
+      const key = mineIds.join(",");
+      const email = rendered.get(key) ?? deps.render({ workspaceId: ws, workspaceName: workspace?.name ?? "", items: mine });
+      rendered.set(key, email);
+      const batch = createHash("sha256").update(key).digest("hex").slice(0, 16);
+      try {
+        await deps.mailer.send({
+          from: deps.from, to: p.email, replyTo: deps.replyTo, subject: email.subject, html: email.html, text: email.text,
+          idempotencyKey: `glio-alerts-${batch}-${p.id}`,
+        });
+      } catch {
+        result.failed++;
+        continue;
       }
+      result.sent++;
+      await deps.db.query(
+        `insert into public.client_alert_deliveries (workspace_id, alert_id, user_id)
+         select $1::uuid, unnest($2::uuid[]), $3::uuid on conflict do nothing`,
+        [ws, mineIds, p.id],
+      );
     }
+    // Announced = everyone who should get it now has it (with nobody to tell, at once).
+    await deps.db.query(
+      `update public.client_alerts al set notified_at = now()
+       where al.id = any($1::uuid[]) and al.notified_at is null
+         and not exists (select 1 from unnest($2::uuid[]) as u(id)
+                         where not exists (select 1 from public.client_alert_deliveries d where d.alert_id = al.id and d.user_id = u.id))`,
+      [ids, people.map((p) => p.id)],
+    );
     if (people.length === 0 || result.sent > 0) {
-      await deps.db.query("update public.client_alerts set notified_at = now() where id = any($1::uuid[]) and notified_at is null", [ids]);
       await deps.db.query(
         `insert into public.audit_log (workspace_id, actor_kind, actor_label, action, entity_type, entity_id, metadata)
          values ($1::uuid, 'system', 'notifier', 'alerts.notified', 'workspace', $1::text, $2)`,

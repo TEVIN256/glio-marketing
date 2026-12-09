@@ -101,6 +101,7 @@ Open http://localhost:3000. `/` is the public company website (with `/privacy` a
 - Shown on the client page ("Needs attention") and as a badge on the workspace's client tiles, to the GLIO team (not client viewers). Emailed once to owners and managers (Arabic then English); an alert that continues the next day is shown, not emailed again. Alerts older than 2 days are not emailed; rows are deleted after 90 days.
 - Each person turns the email on/off per workspace under Your account → Emails (`notification_settings.alerts_email`; no row = on). The same section has the approvals email switch.
 - Logs: `daily_job` (`alerts`, `alertsNotified`), `alerts_notified` / `alerts_notify_failed`; audit `alerts.notified`.
+- Who got each alert email: `client_alert_deliveries` (ADR-070). An alert stays unannounced (`notified_at` empty) until every owner/manager who wants the emails has it; each run (08:00 and 08:30 Riyadh) retries only the people still missing it, for up to 2 days.
 - To see a day's alerts: `select kind, date, details, notified_at from client_alerts where client_id = '<id>' order by date desc;` (service role / SQL editor).
 - Below break-even (ADR-065): for clients with a gross margin, an ad account whose ROAS (purchase value from the client's chosen sources, as in reports) was below break-even (100 / margin%) on each of the last 3 days and in total, with at least 300 spent in its currency.
 - Orders dropped sharply (ADR-068, store job): orders on every one of the 7 days before (at least 70 in all), and yesterday some but at most a quarter of the daily average.
@@ -637,6 +638,16 @@ select
   (select pg_get_constraintdef(oid) like '%orders_dropped%' from pg_constraint
     where conrelid = 'public.client_alert_settings'::regclass and conname = 'client_alert_settings_disabled_kinds_check') as settings_ok, -- expect true
   (select count(*) from pg_policies where schemaname = 'public')                                                       as policies;    -- expect 102
+```
+
+### Diagnostic for 20261210000006_alert_deliveries
+
+```sql
+select
+  exists (select 1 from information_schema.tables where table_schema = 'public' and table_name = 'client_alert_deliveries') as table_ok,  -- expect true
+  (select relrowsecurity from pg_class where oid = 'public.client_alert_deliveries'::regclass)                               as rls_on,    -- expect true
+  (select count(*) from pg_policies where schemaname = 'public' and tablename = 'client_alert_deliveries')                   as delivery_policies, -- expect 2
+  (select count(*) from pg_policies where schemaname = 'public')                                                           as policies;  -- expect 104
 ```
 
 ## Migration log

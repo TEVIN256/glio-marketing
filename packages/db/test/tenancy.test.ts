@@ -90,10 +90,13 @@ beforeAll(async () => {
         `insert into metric_daily (workspace_id, client_id, ad_account_id, platform, level, entity_id, date, currency, spend_minor, raw_payload_id, sync_run_id)
          values ($1, $2, $3, 'tiktok', 'campaign', 'test-campaign', '2026-01-01', 'SAR', 100, $4, $5)`,
         [a.workspace_id, a.client_id, a.id, raw.id, run.id]);
-      await q(
+      const alertRow = await one(q,
         `insert into client_alerts (workspace_id, client_id, ad_account_id, kind, date, details)
-         values ($1, $2, $3, 'delivery_stopped', '2026-01-02', '{"currency": "SAR"}')`,
+         values ($1, $2, $3, 'delivery_stopped', '2026-01-02', '{"currency": "SAR"}') returning id`,
         [a.workspace_id, a.client_id, a.id]);
+      await q( // who it was emailed to (ADR-070)
+        "insert into client_alert_deliveries (workspace_id, alert_id, user_id) values ($1, $2, $3)",
+        [a.workspace_id, alertRow.id, a.workspace_id === wsA ? alice : bob]);
       await q(
         `insert into metric_intraday (workspace_id, client_id, ad_account_id, platform, entity_id, day, grain, hour, currency, spend_minor, raw_payload_id, sync_run_id)
          values ($1, $2, $3, 'tiktok', 'test-campaign', '2026-01-02', 'hour', 9, 'SAR', 10, $4, $5)`,
@@ -252,6 +255,7 @@ describe("client_viewer", () => {
       expect(await q("select client_id from onboarding_items")).toEqual([]);
       // Daily alerts are for the GLIO team too (ADR-063).
       expect(await q("select client_id from client_alerts")).toEqual([]);
+      expect(await q("select alert_id from client_alert_deliveries")).toEqual([]);
     });
   });
 
@@ -685,6 +689,8 @@ describe("daily alerts (0029, ADR-063; stores 0030, ADR-064)", () => {
       "insert into client_alerts (workspace_id, client_id, ad_account_id, kind, date) select workspace_id, client_id, ad_account_id, 'spend_spike', '2026-01-03' from client_alerts limit 1",
       "update client_alerts set notified_at = now()",
       "delete from client_alerts",
+      "insert into client_alert_deliveries (workspace_id, alert_id, user_id) select workspace_id, id, auth.uid() from client_alerts limit 1",
+      "delete from client_alert_deliveries",
     ]) {
       await expect(db.as(user(alice), (q) => q(sql))).rejects.toThrow(/permission denied/);
     }

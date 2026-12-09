@@ -7,9 +7,9 @@ import { type AlertItem, type MailMessage, type Mailer, notifyClientAlerts } fro
 
 class FakeMailer implements Mailer {
   sent: MailMessage[] = [];
-  constructor(private fail = false) {}
+  constructor(private fail: boolean | string = false) {}
   async send(m: MailMessage) {
-    if (this.fail) throw new Error("send failed");
+    if (this.fail === true || this.fail === m.to) throw new Error("send failed");
     this.sent.push(m);
     return { id: `msg_${this.sent.length}` };
   }
@@ -77,6 +77,32 @@ describe("alert emails", () => {
     const ok = new FakeMailer();
     const [again] = await notifyClientAlerts(deps(ok), { today: TODAY });
     expect(again).toMatchObject({ items: 1, sent: 1 });
+  });
+
+  it("if one person's email fails, only that person gets it next time (ADR-070)", async () => {
+    await db.as(user(manager), (q) => q("update notification_settings set alerts_email = true where workspace_id = $1 and user_id = $2", [ws, manager]));
+    const [row] = await alert("delivery_stopped", "2026-12-09");
+    const first = new FakeMailer("alert-manager@example.test");
+    const [r] = await notifyClientAlerts(deps(first), { today: TODAY });
+    expect(r).toMatchObject({ items: 1, recipients: 2, sent: 1, failed: 1 });
+    expect(first.sent.map((m) => m.to)).toEqual(["alert-owner@example.test"]);
+    const [pending] = await exec.query("select notified_at from client_alerts where id = $1", [row!.id]);
+    expect(pending!.notified_at).toBeNull(); // the manager still needs it
+
+    rendered = [];
+    const retry = new FakeMailer();
+    const [again] = await notifyClientAlerts(deps(retry), { today: TODAY });
+    expect(again).toMatchObject({ items: 1, sent: 1, failed: 0 });
+    expect(retry.sent.map((m) => m.to)).toEqual(["alert-manager@example.test"]); // not the owner again
+    const [done] = await exec.query("select notified_at from client_alerts where id = $1", [row!.id]);
+    expect(done!.notified_at).not.toBeNull();
+    expect(await notifyClientAlerts(deps(new FakeMailer()), { today: TODAY })).toEqual([]);
+    // The team can see who got it; deleting the alert deletes its deliveries.
+    expect((await db.as(user(owner), (q) => q("select user_id from client_alert_deliveries where alert_id = $1", [row!.id]))).map((d) => d.user_id).sort())
+      .toEqual([owner, manager].sort());
+    await exec.query("delete from client_alerts where id = $1", [row!.id]);
+    expect(await exec.query("select 1 from client_alert_deliveries where alert_id = $1", [row!.id])).toEqual([]);
+    await db.as(user(manager), (q) => q("update notification_settings set alerts_email = false where workspace_id = $1 and user_id = $2", [ws, manager]));
   });
 });
 

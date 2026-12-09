@@ -199,3 +199,89 @@ export async function notifyExpiringConnections(deps: ExpiryNotifyDeps): Promise
   }
   return results;
 }
+
+/** A daily alert (ADR-063) with the names the email needs. */
+export interface AlertItem {
+  id: string;
+  workspace_id: string;
+  client_id: string;
+  client_name: string;
+  ad_account_id: string;
+  platform: string;
+  account_name: string | null;
+  external_id: string;
+  kind: "sync_failing" | "delivery_stopped" | "spend_spike";
+  date: string;
+  details: Record<string, unknown>;
+}
+
+export interface AlertNotifyDeps {
+  db: SqlExecutor;
+  mailer: Mailer;
+  from: string;
+  replyTo: string;
+  render: (args: { workspaceId: string; workspaceName: string; items: AlertItem[] }) => RenderedNotification;
+}
+
+/** Alerts older than this (in days) are no longer emailed (they'd arrive out of date); they stay visible in GLIO. */
+export const ALERT_EMAIL_MAX_AGE_DAYS = 2;
+
+/**
+ * "Needs attention" emails (ADR-063): every alert not yet announced, from the last ALERT_EMAIL_MAX_AGE_DAYS days,
+ * to the workspace's owners and managers who haven't turned these emails off (notification_settings.alerts_email).
+ * One email per person and workspace. Marked as announced when at least one email was sent, or when nobody needs
+ * telling; if every send fails they are retried next time.
+ */
+export async function notifyClientAlerts(deps: AlertNotifyDeps, args: { today: string }): Promise<NotifyResult[]> {
+  const items = (await deps.db.query(
+    `select al.id, al.workspace_id, al.client_id, c.name as client_name, al.ad_account_id, a.platform, a.name as account_name,
+            a.external_id, al.kind, al.date::text as date, al.details
+     from public.client_alerts al
+     join public.ad_accounts a on a.id = al.ad_account_id
+     join public.clients c on c.id = al.client_id
+     where al.notified_at is null and al.date >= $1::date - $2::int
+     order by al.workspace_id, c.name, al.kind, a.name`,
+    [args.today, ALERT_EMAIL_MAX_AGE_DAYS],
+  )) as AlertItem[];
+
+  const results: NotifyResult[] = [];
+  for (const ws of new Set(items.map((i) => i.workspace_id))) {
+    const wsItems = items.filter((i) => i.workspace_id === ws);
+    const ids = wsItems.map((i) => i.id);
+    const [workspace] = await deps.db.query("select name from public.workspaces where id = $1", [ws]);
+    const people = await deps.db.query(
+      `select u.id, u.email from public.memberships m
+       join auth.users u on u.id = m.user_id
+       left join public.notification_settings s on s.workspace_id = m.workspace_id and s.user_id = m.user_id
+       where m.workspace_id = $1 and m.role in ('owner', 'manager') and coalesce(s.alerts_email, true) and u.email is not null
+       order by u.email`,
+      [ws],
+    );
+    const result: NotifyResult = { workspaceId: ws, items: wsItems.length, recipients: people.length, sent: 0, failed: 0 };
+    if (people.length > 0) {
+      const email = deps.render({ workspaceId: ws, workspaceName: workspace?.name ?? "", items: wsItems });
+      const batch = createHash("sha256").update(ids.join(",")).digest("hex").slice(0, 16);
+      for (const p of people) {
+        try {
+          await deps.mailer.send({
+            from: deps.from, to: p.email, replyTo: deps.replyTo, subject: email.subject, html: email.html, text: email.text,
+            idempotencyKey: `glio-alerts-${batch}-${p.id}`,
+          });
+          result.sent++;
+        } catch {
+          result.failed++;
+        }
+      }
+    }
+    if (people.length === 0 || result.sent > 0) {
+      await deps.db.query("update public.client_alerts set notified_at = now() where id = any($1::uuid[]) and notified_at is null", [ids]);
+      await deps.db.query(
+        `insert into public.audit_log (workspace_id, actor_kind, actor_label, action, entity_type, entity_id, metadata)
+         values ($1::uuid, 'system', 'notifier', 'alerts.notified', 'workspace', $1::text, $2)`,
+        [ws, JSON.stringify({ alerts: ids.length, recipients: people.length, sent: result.sent, failed: result.failed })],
+      );
+    }
+    results.push(result);
+  }
+  return results;
+}

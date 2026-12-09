@@ -6,7 +6,7 @@ import { serverDb } from "@/lib/server-db";
 import { TwoStepSetup } from "@/components/app/TwoStepSetup";
 import { requireUser } from "@/lib/supabase/server";
 import { MAX_AUTHENTICATORS, verifiedAuthenticators } from "@/lib/two-step";
-import { deleteMyAccount } from "./actions";
+import { deleteMyAccount, saveEmailSettings } from "./actions";
 import { removeTwoStepDevice } from "./two-step-actions";
 import { switchCalendar } from "@/app/actions";
 import { CALENDARS, dateFormat } from "@/lib/dates";
@@ -15,11 +15,21 @@ import { CALENDARS, dateFormat } from "@/lib/dates";
 export default async function AccountPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const q = await searchParams;
   const { lang, t, df } = await getDict();
-  const { user, requiredBy } = await requireUser({ allowTwoStepSetup: true });
+  const { supabase, user, requiredBy } = await requireUser({ allowTwoStepSetup: true });
   // Server read of this person's own owner rows only (their id comes from the verified session).
   const blockers = await accountDeletionBlockers(serverDb(), user.id);
   const devices = verifiedAuthenticators(user.factors);
   const now = new Date().toISOString();
+  // Emails per workspace where this person is an owner or manager (the only ones these emails go to).
+  const { data: roles } = await supabase.from("memberships").select("workspace_id, role").eq("user_id", user.id).in("role", ["owner", "manager"]);
+  const wsIds = (roles ?? []).map((r) => r.workspace_id as string);
+  const [{ data: wsRows }, { data: settings }] = wsIds.length
+    ? await Promise.all([
+      supabase.from("workspaces").select("id, name").in("id", wsIds).order("name"),
+      supabase.from("notification_settings").select("workspace_id, approvals_email, alerts_email").eq("user_id", user.id),
+    ])
+    : [{ data: [] }, { data: [] }];
+  const setting = (ws: string) => (settings ?? []).find((x) => x.workspace_id === ws);
   const calName = { gregorian: t.calendarGregorian, both: t.calendarBoth, hijri: t.calendarHijri };
   const done = { on: t.twoStepEnabled, added: t.twoStepAdded, removed: t.twoStepRemoved, off: t.twoStepTurnedOff }[q.ts ?? ""];
   const removeError = { format: t.twoStepFormat, code: t.twoStepBadCode, rate: t.twoStepRate, failed: t.twoStepFailed, required: t.twoStepKeepOne }[q.tse ?? ""];
@@ -77,6 +87,30 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
               qrAlt: t.twoStepQrAlt,
             }} />
           </>
+        )}
+      </section>
+
+      <section id="emails" className="card stack" aria-labelledby="emails-h">
+        <h2 id="emails-h">{t.emailsTitle}</h2>
+        {q.em === "saved" && <p className="notice" role="status">{t.emailsSaved}</p>}
+        {q.e === "emails" && <p className="notice error" role="alert">{t.emailsError} {q.code && <code className="num">({q.code})</code>}</p>}
+        {(wsRows ?? []).length === 0 ? <p className="muted">{t.emailsNone}</p> : (
+          <form className="stack" action={saveEmailSettings}>
+            <p className="muted">{t.emailsIntro}</p>
+            <table className="data-table">
+              <thead><tr><th>{t.workspaces}</th><th>{t.emailsApprovals}</th><th>{t.emailsAlerts}</th></tr></thead>
+              <tbody>
+                {(wsRows ?? []).map((w) => (
+                  <tr key={w.id}>
+                    <td><bdi>{w.name}</bdi><input type="hidden" name="ws" value={w.id} /></td>
+                    <td><input type="checkbox" name={`approvals_${w.id}`} aria-label={`${t.emailsApprovals}: ${w.name}`} defaultChecked={setting(w.id)?.approvals_email ?? true} /></td>
+                    <td><input type="checkbox" name={`alerts_${w.id}`} aria-label={`${t.emailsAlerts}: ${w.name}`} defaultChecked={setting(w.id)?.alerts_email ?? true} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div><button type="submit">{t.emailsSave}</button></div>
+          </form>
         )}
       </section>
 

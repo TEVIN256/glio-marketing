@@ -34,3 +34,25 @@ export async function deleteMyAccount(formData: FormData) {
   await supabase.auth.signOut().catch(() => {});
   redirect("/login?m=account_deleted");
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Save which emails the signed-in person gets in each of their workspaces (approvals, daily alerts; ADR-063).
+ * Only their own rows, in workspaces they belong to (RLS).
+ */
+export async function saveEmailSettings(formData: FormData) {
+  const { supabase, user } = await requireUser();
+  const ids = [...new Set(formData.getAll("ws").map(String))].filter((id) => UUID.test(id)).slice(0, 100);
+  for (const ws of ids) {
+    const { error } = await supabase.from("notification_settings").upsert(
+      {
+        workspace_id: ws, user_id: user.id, updated_at: new Date().toISOString(),
+        approvals_email: formData.get(`approvals_${ws}`) === "on", alerts_email: formData.get(`alerts_${ws}`) === "on",
+      },
+      { onConflict: "workspace_id,user_id" },
+    );
+    if (error) redirect(`/account?e=emails&code=${encodeURIComponent(error.code ?? "UNKNOWN")}#emails`);
+  }
+  redirect("/account?em=saved#emails");
+}

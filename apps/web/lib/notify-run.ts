@@ -1,4 +1,5 @@
-import { ResendMailer, notifyExpiringConnections, notifyPendingApprovals } from "@glio/reports";
+import { ResendMailer, notifyClientAlerts, notifyExpiringConnections, notifyPendingApprovals } from "@glio/reports";
+import { renderAlertsEmail } from "./alerts-email";
 import { renderApprovalEmail } from "./approval-email";
 import { renderExpiryEmail } from "./expiry-email";
 import { env } from "./env";
@@ -46,6 +47,26 @@ export async function notifyExpiringTokens() {
   } catch (err) {
     const d = describeError(err);
     console.error(JSON.stringify({ event: "token_expiry_notify_failed", code: d.code, error: d.message }));
+    return [];
+  }
+}
+
+/**
+ * SERVER ONLY. Email owners/managers about new daily alerts (ADR-063), once per alert. Never throws; does nothing
+ * when email isn't configured (alerts stay visible in GLIO, and recent ones go out once it is).
+ */
+export async function notifyAlerts(today: string) {
+  if (!env.emailConfigured()) return [];
+  try {
+    const results = await notifyClientAlerts({
+      db: serverDb(), mailer: new ResendMailer(env.resendApiKey()), from: env.reportsFrom(), replyTo: env.reportsReplyTo(),
+      render: (r) => renderAlertsEmail({ ...r, appUrl: env.appUrl(), contactEmail: env.reportsReplyTo() }),
+    }, { today });
+    if (results.length) console.info(JSON.stringify({ event: "alerts_notified", results }));
+    return results;
+  } catch (err) {
+    const d = describeError(err);
+    console.error(JSON.stringify({ event: "alerts_notify_failed", code: d.code, error: d.message }));
     return [];
   }
 }

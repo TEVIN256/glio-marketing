@@ -92,8 +92,16 @@ Open http://localhost:3000. `/` is the public company website (with `/privacy` a
 ## Approval notifications
 
 - Emails to each owner/manager when requests wait for approval: after "Check for suggestions now", after someone proposes a change (not to the proposer), and in the daily job. Each request is announced once (`notified_at`). Needs `RESEND_API_KEY`.
-- Each person turns it on/off per workspace on the Approvals page (stored in `notification_settings`; no row = on).
+- Each person turns it on/off per workspace on the Approvals page or under Your account → Emails (stored in `notification_settings`; no row = on).
 - Logs: `approvals_notified` / `approvals_notify_failed` events; audit `approval.notified`.
+
+## Daily alerts (ADR-063)
+
+- The daily job (after the 08:00 Riyadh refresh) checks every connected ad account for yesterday and records alerts in `client_alerts`: data refresh failing, spending stopped (spent on at least 5 of the 7 days before, nothing yesterday), spend jump (at least twice the 7-day daily average and at least 100 in the account's currency). The spend checks only run when GLIO has all 8 days.
+- Shown on the client page ("Needs attention") and as a badge on the workspace's client tiles, to the GLIO team (not client viewers). Emailed once to owners and managers (Arabic then English); an alert that continues the next day is shown, not emailed again. Alerts older than 2 days are not emailed; rows are deleted after 90 days.
+- Each person turns the email on/off per workspace under Your account → Emails (`notification_settings.alerts_email`; no row = on). The same section has the approvals email switch.
+- Logs: `daily_job` (`alerts`, `alertsNotified`), `alerts_notified` / `alerts_notify_failed`; audit `alerts.notified`.
+- To see a day's alerts: `select kind, date, details, notified_at from client_alerts where client_id = '<id>' order by date desc;` (service role / SQL editor).
 
 ## GLIO suggestions (rules v1)
 
@@ -561,6 +569,17 @@ select
   (select prosrc like '%require_two_step%' from pg_proc where proname = 'ws_role')                      as gate_ok,   -- expect true
   (select count(*) from pg_proc where proname in ('set_workspace_two_step', 'two_step_requiring_workspaces')) as functions, -- expect 2
   (select count(*) from pg_policies where schemaname = 'public')                                        as policies;  -- expect 95
+```
+
+### Diagnostic for 20261209000002_client_alerts
+
+```sql
+select
+  exists (select 1 from information_schema.tables where table_schema = 'public' and table_name = 'client_alerts') as table_ok,  -- expect true
+  exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'notification_settings'
+                                                     and column_name = 'alerts_email')                             as column_ok, -- expect true
+  (select count(*) from pg_policies where schemaname = 'public' and tablename = 'client_alerts')                    as alert_policies, -- expect 2
+  (select count(*) from pg_policies where schemaname = 'public')                                                    as policies;  -- expect 97
 ```
 
 ## Migration log

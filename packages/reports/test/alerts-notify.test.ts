@@ -1,0 +1,81 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { TestDb, user } from "@glio/db/test-harness";
+import type { SqlExecutor } from "@glio/sync";
+import { type AlertItem, type MailMessage, type Mailer, notifyClientAlerts } from "../src/index.ts";
+
+/** Daily alert emails (ADR-063): owners and managers who want them, once per alert, recent alerts only. SYNTHETIC. */
+
+class FakeMailer implements Mailer {
+  sent: MailMessage[] = [];
+  constructor(private fail = false) {}
+  async send(m: MailMessage) {
+    if (this.fail) throw new Error("send failed");
+    this.sent.push(m);
+    return { id: `msg_${this.sent.length}` };
+  }
+}
+
+let db: TestDb;
+let exec: SqlExecutor;
+let owner: string, manager: string, analyst: string;
+let ws: string, client: string, acct: string;
+let rendered: AlertItem[][];
+const TODAY = "2026-12-09";
+const deps = (mailer: Mailer) => ({
+  db: exec, mailer, from: "GLIO <reports@example.test>", replyTo: "info@example.test",
+  render: (a: { workspaceId: string; workspaceName: string; items: AlertItem[] }) => {
+    rendered.push(a.items);
+    return { subject: "needs attention", html: "<p>x</p>", text: "x" };
+  },
+});
+const alert = (kind: string, date: string) => exec.query(
+  `insert into client_alerts (workspace_id, client_id, ad_account_id, kind, date, details) values ($1, $2, $3, $4, $5, '{"currency": "SAR"}') returning id`,
+  [ws, client, acct, kind, date]);
+
+beforeAll(async () => {
+  db = await TestDb.create();
+  exec = { query: (t, p) => db.as({ kind: "service" }, (q) => q(t, p)), transaction: (fn) => db.as({ kind: "service" }, fn) };
+  owner = await db.createUser("alert-owner@example.test");
+  manager = await db.createUser("alert-manager@example.test");
+  analyst = await db.createUser("alert-analyst@example.test");
+  ws = (await db.as(user(owner), (q) => q("select public.create_workspace('Test Agency AN', 'agency') as id")))[0]!.id;
+  await db.as(user(owner), async (q) => {
+    client = (await q("insert into clients (workspace_id, name) values ($1, 'Test Client AN1') returning id", [ws]))[0]!.id;
+    acct = (await q("insert into ad_accounts (workspace_id, client_id, platform, external_id, name) values ($1, $2, 'tiktok', 'an-1', 'Test Account AN') returning id", [ws, client]))[0]!.id;
+    await q("insert into memberships (workspace_id, user_id, role) values ($1, $2, 'manager'), ($1, $3, 'analyst')", [ws, manager, analyst]);
+  });
+});
+afterAll(async () => {
+  await db?.destroy();
+});
+
+describe("alert emails", () => {
+  it("go to owners and managers once; old alerts aren't emailed; turning them off skips that person", async () => {
+    await alert("delivery_stopped", "2026-12-08");
+    await alert("spend_spike", "2026-12-01"); // a week old: not emailed
+    rendered = [];
+    const mailer = new FakeMailer();
+    const [r] = await notifyClientAlerts(deps(mailer), { today: TODAY });
+    expect(r).toMatchObject({ workspaceId: ws, items: 1, recipients: 2, sent: 2, failed: 0 });
+    expect(mailer.sent.map((m) => m.to).sort()).toEqual(["alert-manager@example.test", "alert-owner@example.test"]);
+    expect(rendered[0]!.map((i) => [i.kind, i.client_name, i.account_name, i.date])).toEqual([["delivery_stopped", "Test Client AN1", "Test Account AN", "2026-12-08"]]);
+    expect(await notifyClientAlerts(deps(new FakeMailer()), { today: TODAY })).toEqual([]); // once
+
+    await db.as(user(manager), (q) => q("insert into notification_settings (workspace_id, user_id, alerts_email) values ($1, $2, false)", [ws, manager]));
+    await alert("sync_failing", "2026-12-09");
+    const second = new FakeMailer();
+    await notifyClientAlerts(deps(second), { today: TODAY });
+    expect(second.sent.map((m) => m.to)).toEqual(["alert-owner@example.test"]);
+    const [audit] = await exec.query("select count(*)::int as n from audit_log where action = 'alerts.notified' and workspace_id = $1", [ws]);
+    expect(audit!.n).toBe(2);
+  });
+
+  it("if every email fails, the alert is retried next time", async () => {
+    await alert("spend_spike", "2026-12-09");
+    const [r] = await notifyClientAlerts(deps(new FakeMailer(true)), { today: TODAY });
+    expect(r).toMatchObject({ sent: 0, failed: 1 });
+    const ok = new FakeMailer();
+    const [again] = await notifyClientAlerts(deps(ok), { today: TODAY });
+    expect(again).toMatchObject({ items: 1, sent: 1 });
+  });
+});

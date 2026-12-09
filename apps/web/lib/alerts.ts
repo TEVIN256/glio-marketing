@@ -1,0 +1,61 @@
+import { formatMoney, roundRatio } from "@glio/reports";
+import { hintFor } from "./errors";
+import type { Dict } from "./i18n";
+import { riyadhDateTime } from "./sync-status";
+
+/**
+ * Wording for daily alerts (ADR-063), shared by the app and the email. Every amount is the stored minor-unit
+ * figure, formatted; the only derived number is "x times the daily average", an exact ratio rounded for display.
+ */
+
+export type AlertKind = "sync_failing" | "delivery_stopped" | "spend_spike";
+export const ALERT_KINDS: AlertKind[] = ["sync_failing", "delivery_stopped", "spend_spike"];
+
+export interface AlertLike {
+  kind: AlertKind;
+  date: string;
+  details: Record<string, unknown> | null;
+}
+
+export function alertTitle(kind: AlertKind, t: Dict): string {
+  return { sync_failing: t.alertTitleSyncFailing, delivery_stopped: t.alertTitleStopped, spend_spike: t.alertTitleSpike }[kind];
+}
+
+const str = (v: unknown) => (typeof v === "string" ? v : null);
+
+/** One sentence about the alert. `day` formats a "YYYY-MM-DD" day (the person's calendar in the app; plain in emails). */
+export function alertLine(a: AlertLike, lang: "ar" | "en", t: Dict, day: (d: string) => string = (d) => d, dt: (iso: string) => string = riyadhDateTime): string {
+  const d = a.details ?? {};
+  const fill = (s: string, v: Record<string, string>) => s.replace(/\{(\w+)\}/g, (_, k: string) => v[k] ?? "");
+  let line: string;
+  if (a.kind === "sync_failing") {
+    const last = str(d.last_succeeded_at);
+    line = fill(t.alertSyncFailingLine, { code: str(d.error_code) ?? "UNKNOWN", when: last ? dt(last) : t.alertNever });
+    const hint = hintFor(str(d.error_code), lang);
+    if (hint) line += ` ${hint}`;
+  } else {
+    const currency = str(d.currency) ?? "";
+    const money = (v: unknown) => (str(v) && currency ? formatMoney(BigInt(str(v)!), currency, lang, "latn") : "—");
+    if (a.kind === "delivery_stopped") {
+      line = fill(t.alertStoppedLine, { day: day(a.date), total: money(d.prior_total_minor), n: String(d.spent_days ?? "") });
+    } else {
+      const spend = BigInt(str(d.spend_minor) ?? "0");
+      const total = BigInt(str(d.prior_total_minor) ?? "0");
+      const times = total > 0n ? roundRatio(spend * 7n, total, 1) : "—";
+      line = fill(t.alertSpikeLine, { day: day(a.date), spend: money(d.spend_minor), x: times, total: money(d.prior_total_minor) });
+    }
+  }
+  const since = str(d.since);
+  return since ? `${line} ${fill(t.alertSince, { date: day(since) })}` : line;
+}
+
+/** The newest alert per ad account and kind (a continuing alert appears once, with its latest day). */
+export function latestAlerts<T extends AlertLike & { ad_account_id: string }>(rows: T[]): T[] {
+  const best = new Map<string, T>();
+  for (const r of rows) {
+    const k = `${r.ad_account_id}:${r.kind}`;
+    const cur = best.get(k);
+    if (!cur || r.date > cur.date) best.set(k, r);
+  }
+  return [...best.values()].sort((a, b) => ALERT_KINDS.indexOf(a.kind) - ALERT_KINDS.indexOf(b.kind) || (a.date < b.date ? 1 : -1));
+}

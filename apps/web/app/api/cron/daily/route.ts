@@ -2,9 +2,9 @@ import { type NextRequest, NextResponse } from "next/server";
 import { DEMO_EXTERNAL_ID } from "@glio/connectors";
 import { addDays, todayIn } from "@glio/core";
 import { ClaudeCommentaryModel, ResendMailer, runScheduledReports } from "@glio/reports";
-import { VaultSecretStore, purgeExpiredData, purgeExpiredPendingConnections, suggestForClients } from "@glio/sync";
+import { VaultSecretStore, detectAlerts, purgeExpiredData, purgeExpiredPendingConnections, suggestForClients } from "@glio/sync";
 import { cronAuthorized } from "@/lib/cron-auth";
-import { notifyApprovals, notifyExpiringTokens } from "@/lib/notify-run";
+import { notifyAlerts, notifyApprovals, notifyExpiringTokens } from "@/lib/notify-run";
 import { runOnboardingChecks } from "@/lib/onboarding";
 import { env } from "@/lib/env";
 import { describeError } from "@/lib/errors";
@@ -17,6 +17,7 @@ export const maxDuration = 60;
  * Daily job (vercel.json, 05:00 UTC = 08:00 Riyadh). Only Vercel Cron (with CRON_SECRET) may call it.
  *  1. Refresh the last 7 days of ad data (TikTok, Snapchat, Meta, Google Ads) for clients with connected (non-demo) accounts.
  *     (Store sales have their own job, /api/cron/stores.)
+ *  1c. Daily alerts (ADR-063): failed refresh, spending stopped, spend jump, for yesterday; emailed in step 3.
  *  2. Run GLIO's suggestion rules for every client (proposals only; nothing is applied).
  *  3. Email owners/managers about requests waiting for approval (each announced once), and about ad
  *     connections whose token expires within 7 days (each token once, ADR-047).
@@ -55,6 +56,14 @@ export async function GET(request: NextRequest) {
 
   // 1b. Store sales (Zid) run in their own job: /api/cron/stores (05:30 UTC).
 
+  // 1c. Daily alerts, from what step 1 just stored (each account once per kind and day).
+  try {
+    const alerts = await detectAlerts(db, { day: yesterday });
+    result.alerts = { created: alerts.length, kinds: alerts.map((a) => a.kind) };
+  } catch (err) {
+    result.alerts = { error: describeError(err).code };
+  }
+
   // 2. Suggestions
   try {
     const clients = await db.query("select id from public.clients");
@@ -66,6 +75,7 @@ export async function GET(request: NextRequest) {
 
   // 3. Approval notifications
   result.notified = (await notifyApprovals()).map((r) => ({ workspace: r.workspaceId, items: r.items, sent: r.sent, failed: r.failed }));
+  result.alertsNotified = (await notifyAlerts(today)).map((r) => ({ workspace: r.workspaceId, alerts: r.items, sent: r.sent, failed: r.failed }));
   result.expiring = (await notifyExpiringTokens()).map((r) => ({ workspace: r.workspaceId, accounts: r.items, sent: r.sent, failed: r.failed }));
 
   // 4. Scheduled report emails

@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { DEMO_EXTERNAL_ID } from "@glio/connectors";
-import { daysInclusive, hijriPeriod, minorUnitDigits, todayIn } from "@glio/core";
-import { type Figure, METRIC_LABELS, METRIC_ORDER, type MetricId, metricLabel, previousPeriodSynced } from "@glio/reports";
+import { addDays, daysInclusive, hijriPeriod, minorUnitDigits, todayIn } from "@glio/core";
+import { type Figure, METRIC_LABELS, METRIC_ORDER, type MetricId, SCOPE_LABELS, metricLabel, previousPeriodSynced } from "@glio/reports";
 import { CampaignTable } from "@/components/app/CampaignTable";
 import { TodayPanel } from "@/components/app/TodayPanel";
 import { breakEvenRoas, marginToBasisPoints, profitAfterAds, standing } from "@/lib/break-even";
@@ -10,6 +10,7 @@ import { summarize as summarizeOnboarding } from "@/lib/onboarding";
 import { DateRange } from "@/components/app/DateRange";
 import { CompareBar } from "@/components/app/CompareBar";
 import { parseCompare } from "@/lib/seasons";
+import { type AlertLike, alertLine, alertTitle, latestAlerts } from "@/lib/alerts";
 import { Kpi } from "@/components/app/Kpi";
 import { PageHeader } from "@/components/app/PageHeader";
 import { TrendChart } from "@/components/app/TrendChart";
@@ -112,6 +113,12 @@ export default async function ClientDashboard({
     ])
     : [{ data: null }, { data: null }];
   const onbSum = summarizeOnboarding((onbItems ?? []) as Parameters<typeof summarizeOnboarding>[0]);
+  // Daily alerts (ADR-063) from the last few days, newest per account and kind; RLS returns nothing to client viewers.
+  const { data: alertRows } = access.canGenerate
+    ? await supabase.from("client_alerts").select("id, ad_account_id, kind, date, details").eq("client_id", client)
+      .gte("date", addDays(today, -3)).order("date", { ascending: false })
+    : { data: null };
+  const alerts = latestAlerts((alertRows ?? []) as Array<AlertLike & { id: string; ad_account_id: string }>);
 
   const adAccounts = (tiktokRows ?? []).filter((a) => a.external_id !== DEMO_EXTERNAL_ID);
   const tiktokAccounts = adAccounts.filter((a) => a.platform === "tiktok");
@@ -306,6 +313,29 @@ export default async function ClientDashboard({
           <div className="row-actions">
             <a className={onboarding ? "button secondary" : "button"} href={`${base}/onboarding`}>{onboarding ? t.onbOpen : t.onbStart}</a>
           </div>
+        </section>
+      )}
+      {alerts.length > 0 && (
+        <section id="alerts" className="card stack alerts-card" aria-labelledby="alerts-h">
+          <div className="card-head">
+            <h2 id="alerts-h">{t.alertsTitle}</h2>
+            <span className="badge drift">{t.alertsCount.replace("{n}", String(alerts.length))}</span>
+          </div>
+          <p className="muted fine-print">{t.alertsIntro}</p>
+          <ul className="alert-list">
+            {alerts.map((a) => {
+              const acct = adAccounts.find((x) => x.id === a.ad_account_id);
+              return (
+                <li key={a.id} className={`alert-item alert-${a.kind}`}>
+                  <div className="alert-head">
+                    <strong>{alertTitle(a.kind, t)}</strong>
+                    <span className="muted"> · {SCOPE_LABELS[acct?.platform ?? ""]?.[lang] ?? acct?.platform} · <bdi>{acct?.name ?? acct?.external_id}</bdi></span>
+                  </div>
+                  <p>{isolateNumbers(alertLine(a, lang, t, df.day, df.dt))}</p>
+                </li>
+              );
+            })}
+          </ul>
         </section>
       )}
       {todayView && (

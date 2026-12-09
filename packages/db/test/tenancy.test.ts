@@ -89,6 +89,10 @@ beforeAll(async () => {
          values ($1, $2, $3, 'tiktok', 'campaign', 'test-campaign', '2026-01-01', 'SAR', 100, $4, $5)`,
         [a.workspace_id, a.client_id, a.id, raw.id, run.id]);
       await q(
+        `insert into client_alerts (workspace_id, client_id, ad_account_id, kind, date, details)
+         values ($1, $2, $3, 'delivery_stopped', '2026-01-02', '{"currency": "SAR"}')`,
+        [a.workspace_id, a.client_id, a.id]);
+      await q(
         `insert into metric_intraday (workspace_id, client_id, ad_account_id, platform, entity_id, day, grain, hour, currency, spend_minor, raw_payload_id, sync_run_id)
          values ($1, $2, $3, 'tiktok', 'test-campaign', '2026-01-02', 'hour', 9, 'SAR', 10, $4, $5)`,
         [a.workspace_id, a.client_id, a.id, raw.id, run.id]);
@@ -240,6 +244,8 @@ describe("client_viewer", () => {
       // The onboarding checklist is GLIO-internal: a client viewer sees none of it, not even their own client's (ADR-049).
       expect(await q("select client_id from client_onboarding")).toEqual([]);
       expect(await q("select client_id from onboarding_items")).toEqual([]);
+      // Daily alerts are for the GLIO team too (ADR-063).
+      expect(await q("select client_id from client_alerts")).toEqual([]);
     });
   });
 
@@ -657,5 +663,26 @@ describe("workspaces that require two-step sign-in (migration 0028, ADR-059)", (
     await db.as(as(olga, "aal2"), (q) => q("select public.set_workspace_two_step($1, false)", [ws]));
     expect(await clientsSeen(max, "aal1")).toBe(1);
     expect(await db.as(as(max, "aal1"), (q) => q("select * from public.two_step_requiring_workspaces()"))).toEqual([]);
+  });
+});
+
+describe("daily alerts (0029, ADR-063)", () => {
+  it("the team reads its own workspace's alerts; nobody but the server writes them", async () => {
+    await db.as(user(alice), async (q) => {
+      expect((await q("select client_id from client_alerts")).map((r) => r.client_id).sort()).toEqual([clientA1, clientA2].sort());
+    });
+    for (const sql of [
+      "insert into client_alerts (workspace_id, client_id, ad_account_id, kind, date) select workspace_id, client_id, ad_account_id, 'spend_spike', '2026-01-03' from client_alerts limit 1",
+      "update client_alerts set notified_at = now()",
+      "delete from client_alerts",
+    ]) {
+      await expect(db.as(user(alice), (q) => q(sql))).rejects.toThrow(/permission denied/);
+    }
+    // The email switch is each person's own, default on.
+    await db.as(user(alice), async (q) => {
+      expect((await q("select alerts_email from notification_settings")).map((r) => r.alerts_email)).toEqual([true]);
+      await q("update notification_settings set alerts_email = false where user_id = $1", [alice]);
+      expect((await q("select alerts_email from notification_settings")).map((r) => r.alerts_email)).toEqual([false]);
+    });
   });
 });

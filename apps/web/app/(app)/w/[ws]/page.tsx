@@ -1,5 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { DEMO_EXTERNAL_ID } from "@glio/connectors";
+import { addDays, todayIn } from "@glio/core";
+import { type AlertLike, latestAlerts } from "@/lib/alerts";
 import { PageHeader } from "@/components/app/PageHeader";
 import { getDict } from "@/lib/i18n";
 import { summarize as summarizeOnboarding } from "@/lib/onboarding";
@@ -27,14 +29,17 @@ export default async function WorkspacePage({
 
   const { data: workspace } = await supabase.from("workspaces").select("id, name, kind").eq("id", ws).maybeSingle();
   if (!workspace) notFound();
-  const [{ data: clients }, { data: accounts }, { data: snapshots }, { data: onboardings }, { data: onbItems }] = await Promise.all([
+  const [{ data: clients }, { data: accounts }, { data: snapshots }, { data: onboardings }, { data: onbItems }, { data: alertRows }] = await Promise.all([
     supabase.from("clients").select("id, name").eq("workspace_id", ws).order("created_at"),
     supabase.from("ad_accounts").select("client_id, external_id, status").eq("workspace_id", ws).eq("platform", "tiktok"),
     supabase.from("report_snapshots").select("client_id, date_from, date_to, created_at").eq("workspace_id", ws).order("created_at", { ascending: false }).limit(200),
     // Onboarding progress (ADR-049); RLS returns nothing to client viewers.
     supabase.from("client_onboarding").select("client_id, completed_at").eq("workspace_id", ws).is("completed_at", null),
     supabase.from("onboarding_items").select("client_id, status, waiting_on, blocks_launch").eq("workspace_id", ws),
+    // Daily alerts (ADR-063) from the last few days; RLS returns nothing to client viewers.
+    supabase.from("client_alerts").select("client_id, ad_account_id, kind, date, details").eq("workspace_id", ws).gte("date", addDays(todayIn("Asia/Riyadh"), -3)),
   ]);
+  const alerts = latestAlerts((alertRows ?? []) as Array<AlertLike & { client_id: string; ad_account_id: string }>);
   const openOnboarding = new Set((onboardings ?? []).map((o) => o.client_id as string));
 
   // A business has exactly one client (itself): go straight to its dashboard.
@@ -63,6 +68,11 @@ export default async function WorkspacePage({
               <span className="tile-meta">
                 {t.lastReport}: {last ? <span className="num">{last.date_from} → {last.date_to}</span> : t.noReportYet}
               </span>
+              {alerts.some((a) => a.client_id === c.id) && (
+                <span className="tile-meta">
+                  <span className="badge drift">{t.alertsTitle}: {alerts.filter((a) => a.client_id === c.id).length}</span>
+                </span>
+              )}
               {openOnboarding.has(c.id) && (() => {
                 const s = summarizeOnboarding((onbItems ?? []).filter((i) => i.client_id === c.id) as Parameters<typeof summarizeOnboarding>[0]);
                 return (

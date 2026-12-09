@@ -23,6 +23,7 @@ export const ACTIONS: Record<string, { group: ActivityGroup | null; en: string; 
   "approval.undo_requested": A("changes", "Requested an undo", "طلب التراجع عن تغيير"),
   "approval.notified": A(null, "Approval email sent", "أُرسل بريد الموافقات"),
   "connection.expiry_notified": A(null, "Reconnect reminder emailed", "أُرسل تذكير بإعادة الربط"),
+  "alerts.notified": A(null, "Daily alerts emailed", "أُرسلت التنبيهات اليومية بالبريد"),
   "onboarding.started": A("changes", "Started client onboarding", "بدأ تجهيز العميل"),
   "onboarding.item_updated": A("changes", "Updated an onboarding item", "حدّث بندًا في تجهيز العميل"),
   "onboarding.completed": A("changes", "Marked onboarding complete", "أنهى تجهيز العميل"),

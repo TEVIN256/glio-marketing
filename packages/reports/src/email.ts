@@ -116,7 +116,7 @@ export function escapeHtml(s: string): string {
 const NUMBERISH = /([0-9٠-٩۰-۹](?:[0-9٠-٩۰-۹.,٫٬:\/\-%٪]*[0-9٠-٩۰-۹%٪])?)/g;
 
 /** Escape, then wrap numbers in left-to-right spans so Arabic layout can't reorder them. */
-function isolate(text: string): string {
+export function isolateHtml(text: string): string {
   return text
     .split(NUMBERISH)
     .map((part, i) => (i % 2 === 1 ? `<span dir="ltr" style="unicode-bidi:isolate">${escapeHtml(part)}</span>` : escapeHtml(part)))
@@ -188,7 +188,7 @@ export function renderReportEmail(input: ReportEmailInput): RenderedEmail {
           + `<td style="padding:8px 0;border-bottom:1px solid #e6e9ee;text-align:${lang === "ar" ? "left" : "right"}">${valueHtml}</td></tr>`;
       })
       .join("");
-    const badge = recon ? `<span style="font-size:13px;color:${recon === "ok" ? "#0d6b58" : "#8a4b00"}">${isolate(t.recon[recon])}</span>` : "";
+    const badge = recon ? `<span style="font-size:13px;color:${recon === "ok" ? "#0d6b58" : "#8a4b00"}">${isolateHtml(t.recon[recon])}</span>` : "";
     if (recon) textLines.push(`${scopeLabel(scope)}: ${t.recon[recon]}`);
     textLines.push("");
     sections += `<h3 style="margin:24px 0 4px;font-size:16px">${escapeHtml(scopeLabel(scope))}</h3>${badge}`
@@ -220,11 +220,11 @@ export function renderReportEmail(input: ReportEmailInput): RenderedEmail {
     textLines.push(t.storeNote, "");
     sections += `<h3 style="margin:24px 0 4px;font-size:16px">${escapeHtml(t.store)} · ${escapeHtml(storeName)}</h3>`
       + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:8px">${rows}</table>`
-      + `<p style="margin:8px 0 0;font-size:12px;color:#56606b">${isolate(t.storeNote)}</p>`;
+      + `<p style="margin:8px 0 0;font-size:12px;color:#56606b">${isolateHtml(t.storeNote)}</p>`;
   } else if (report.storeMissing) {
     const note = t.storeMissing(report.storeMissing.daysWithData, report.storeMissing.periodDays);
     textLines.push(note, "");
-    sections += `<p style="margin:20px 0 0;font-size:13px;color:#8a4b00">${isolate(note)}</p>`;
+    sections += `<p style="margin:20px 0 0;font-size:13px;color:#8a4b00">${isolateHtml(note)}</p>`;
   }
   // Top campaigns (ADR-052/056): name, channel, spend and return on ad spend, as on the slide.
   const camps = report.campaigns && report.campaigns.count >= 2 ? report.campaigns : null;
@@ -253,14 +253,14 @@ export function renderReportEmail(input: ReportEmailInput): RenderedEmail {
     textLines.push("");
     sections += `<h3 style="margin:24px 0 4px;font-size:16px">${escapeHtml(t.campaigns)}</h3>`
       + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:8px">${head}${rows}</table>`
-      + (more ? `<p style="margin:8px 0 0;font-size:12px;color:#56606b">${isolate(more)}</p>` : "");
+      + (more ? `<p style="margin:8px 0 0;font-size:12px;color:#56606b">${isolateHtml(more)}</p>` : "");
   }
 
   const target = input.shareUrl ?? input.snapshotUrl;
   const label = input.shareUrl ? t.openShared : t.open;
   const button = target
     ? `<p style="margin:28px 0 8px"><a href="${escapeHtml(target)}" style="background:#2563eb;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600;display:inline-block">${escapeHtml(label)}</a></p>`
-      + (input.shareUrl ? `<p style="margin:0 0 20px;font-size:12px;color:#56606b">${isolate(t.shareValid(input.shareDays ?? 30))}</p>` : "")
+      + (input.shareUrl ? `<p style="margin:0 0 20px;font-size:12px;color:#56606b">${isolateHtml(t.shareValid(input.shareDays ?? 30))}</p>` : "")
     : "";
   if (target) textLines.push(`${label}: ${target}`, "");
   if (input.unsubscribeUrl) {
@@ -283,15 +283,15 @@ export function renderReportEmail(input: ReportEmailInput): RenderedEmail {
 <tr><td style="padding:28px;text-align:${align}" dir="${dir}">
 <p style="margin:0;color:#56606b;font-size:14px">${escapeHtml(t.title)}</p>
 <h1 style="margin:4px 0 8px;font-size:22px">${escapeHtml(input.clientName)}</h1>
-<p style="margin:0;color:#56606b">${escapeHtml(t.period)}: ${isolate(t.range(from, to))}</p>
-${compareNotes.map((n) => `<p style="margin:4px 0 0;font-size:13px;color:${n.warn ? "#8a4b00" : "#56606b"}">${isolate(n.text)}</p>`).join("")}
+<p style="margin:0;color:#56606b">${escapeHtml(t.period)}: ${isolateHtml(t.range(from, to))}</p>
+${compareNotes.map((n) => `<p style="margin:4px 0 0;font-size:13px;color:${n.warn ? "#8a4b00" : "#56606b"}">${isolateHtml(n.text)}</p>`).join("")}
 <h2 style="margin:28px 0 4px;font-size:17px">${escapeHtml(t.summary)}</h2>
-<p style="margin:0 0 6px;font-size:12px;color:#56606b">${isolate(input.commentary.source === "llm" ? t.summaryLlm : t.summaryTemplate)}</p>
-<p style="margin:0;font-size:15px;line-height:1.7;white-space:pre-line">${isolate(commentary)}</p>
+<p style="margin:0 0 6px;font-size:12px;color:#56606b">${isolateHtml(input.commentary.source === "llm" ? t.summaryLlm : t.summaryTemplate)}</p>
+<p style="margin:0;font-size:15px;line-height:1.7;white-space:pre-line">${isolateHtml(commentary)}</p>
 <h2 style="margin:28px 0 0;font-size:17px">${escapeHtml(t.figures)}</h2>
 ${sections}
 ${button}
-<p style="margin:28px 0 0;font-size:12px;color:#56606b;line-height:1.6">${isolate(t.trust)}<br>${footer}</p>
+<p style="margin:28px 0 0;font-size:12px;color:#56606b;line-height:1.6">${isolateHtml(t.trust)}<br>${footer}</p>
 </td></tr>
 <tr><td style="padding:16px 28px;background:#f8fafc;color:#56606b;font-size:12px;text-align:${align}">GLIO · <a href="https://www.glioagency.org" style="color:#56606b">glioagency.org</a></td></tr>
 </table></td></tr></table>

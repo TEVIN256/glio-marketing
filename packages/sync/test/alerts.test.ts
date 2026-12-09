@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { TestDb, service, user } from "@glio/db/test-harness";
+import { TestDb, service, superuser, user } from "@glio/db/test-harness";
 import { addDays } from "@glio/core";
-import { type SqlExecutor, detectAlerts, detectStoreAlerts, orderRules, spendRules } from "../src/index.ts";
+import { type SqlExecutor, breakEvenRule, detectAlerts, detectStoreAlerts, marginBasisPoints, orderRules, spendRules } from "../src/index.ts";
 
 /** Daily alerts (ADR-063). SYNTHETIC data only. */
 let db: TestDb;
@@ -221,5 +221,59 @@ describe("detectStoreAlerts (ADR-064)", () => {
     await expect(exec.query(
       "insert into client_alerts (workspace_id, client_id, store_connection_id, kind, date) values ($1, $2, $3, 'orders_stopped', '2026-01-05')",
       [ws, client, store.id])).rejects.toThrow(/client_alerts_store_fkey/);
+  });
+});
+
+describe("below break-even (ADR-065)", () => {
+  const day = (spend: number, value: number) => ({ spend: SAR(spend), value: SAR(value) });
+
+  it("ROAS below 100 / margin on each of the 3 days and in total, with at least 300 spent, exactly", () => {
+    expect(marginBasisPoints("40.00")).toBe(4000);
+    expect(marginBasisPoints("33.33")).toBe(3333);
+    expect(marginBasisPoints("100")).toBe(10000);
+    expect(marginBasisPoints("0.00")).toBeNull();
+    expect(marginBasisPoints("100.01")).toBeNull();
+    expect(marginBasisPoints(null)).toBeNull();
+    // 40% margin: break-even ROAS 2.5.
+    expect(breakEvenRule([day(100, 200), day(100, 240), day(100, 249)], 4000, "SAR", "40.00")).toEqual([{ kind: "below_break_even", details: {
+      currency: "SAR", spend_minor: "30000", value_minor: "68900", gross_margin_pct: "40.00", days: 3 } }]);
+    expect(breakEvenRule([day(100, 200), day(100, 250), day(100, 200)], 4000, "SAR", "40.00")).toEqual([]); // exactly break-even one day
+    expect(breakEvenRule([day(100, 0), day(100, 0), day(99, 0)], 4000, "SAR", "40.00")).toEqual([]); // 299 spent: too little to judge
+    expect(breakEvenRule([day(150, 0), day(150, 0), day(0, 0)], 4000, "SAR", "40.00")).toEqual([]); // didn't run one day
+    expect(breakEvenRule([day(100, 200), { spend: SAR(100), value: null }, day(100, 200)], 4000, "SAR", "40.00")).toEqual([]); // unknown value
+  });
+
+  it("is checked with the other ad-account alerts, from the client's chosen purchase value sources", async () => {
+    const [c] = await exec.query("insert into clients (workspace_id, name) values ($1, 'Test Client BE1') returning id", [ws]);
+    await db.as(superuser, (q) => q("insert into client_economics (workspace_id, client_id, gross_margin_pct, value_sources) values ($1, $2, 40, '{website,app}')", [ws, c!.id]));
+    const mk = async (ext: string, perDay: Array<[number, number, number]>) => {
+      const [a] = await exec.query(
+        `insert into ad_accounts (workspace_id, client_id, platform, external_id, name, currency, status)
+         values ($1, $2, 'tiktok', $3, $3, 'SAR', 'active') returning id`, [ws, c!.id, ext]);
+      const [r] = await exec.query(
+        `insert into sync_runs (workspace_id, client_id, ad_account_id, platform, kind, date_from, date_to, status, started_at, finished_at)
+         values ($1, $2, $3, 'tiktok', 'scheduled', $4, $5, 'succeeded', now(), now()) returning id`, [ws, c!.id, a!.id, addDays(DAY, -30), DAY]);
+      const [raw] = await exec.query(
+        `insert into raw_platform_payloads (workspace_id, client_id, ad_account_id, platform, endpoint, request_params, payload, payload_sha256, first_sync_run_id)
+         values ($1, $2, $3::uuid, 'tiktok', '/test/', '{}', '{"test": true}', md5($3::uuid::text) || md5($3::uuid::text), $4) returning id`, [ws, c!.id, a!.id, r!.id]);
+      for (let i = 0; i < 8; i++) {
+        const [spend, web, app] = perDay[Math.max(0, i - 5)]!; // days 1-5 like the first given day, then the 3 given days
+        await exec.query(
+          `insert into metric_daily (workspace_id, client_id, ad_account_id, platform, level, entity_id, date, currency, spend_minor,
+                                     purchase_value_minor, app_purchase_value_minor, raw_payload_id, sync_run_id)
+           values ($1, $2, $3, 'tiktok', 'campaign', 'test-campaign', $4, 'SAR', $5, $6, $7, $8, $9)`,
+          [ws, c!.id, a!.id, addDays(DAY, i - 7), String(SAR(spend)), String(SAR(web)), String(SAR(app)), raw!.id, r!.id]);
+      }
+      return a!.id as string;
+    };
+    // Website value alone is below 2.5x; with in-app value (the client counts both) one is above.
+    const losing = await mk("be-losing", [[200, 300, 100], [200, 300, 100], [200, 300, 100]]); // ROAS 2.0
+    const fine = await mk("be-fine", [[200, 300, 300], [200, 300, 300], [200, 300, 300]]); // ROAS 3.0 (1.5 website only)
+
+    const created = await detectAlerts(exec, { day: DAY });
+    const hits = created.filter((a) => a.kind === "below_break_even");
+    expect(hits.map((a) => a.ad_account_id)).toEqual([losing]);
+    expect(hits[0]!.details).toMatchObject({ spend_minor: "60000", value_minor: "120000", gross_margin_pct: "40.00", days: 3 });
+    expect(created.some((a) => a.ad_account_id === fine)).toBe(false);
   });
 });

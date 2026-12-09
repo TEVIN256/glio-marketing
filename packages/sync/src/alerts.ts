@@ -15,6 +15,11 @@ import type { SqlExecutor } from "./sql.ts";
  * row's spend known); otherwise they say nothing rather than guess. One row per account, kind and day. An alert
  * that was already raised the day before is "continuing": recorded (with the day it started), not emailed again.
  *
+ *  - below_break_even  (ADR-065) the client has a gross margin, and over the 3 days ending on the day the account
+ *                      spent at least BREAK_EVEN_MIN_SPEND_MAJOR and its ROAS (purchase value from the client's
+ *                      chosen sources, as in reports / spend) was below break-even (100 / margin%), on each day
+ *                      and in total. Exact integer comparison; needs every day's spend and value known.
+ *
  * Stores (ADR-064), checked by detectStoreAlerts after the store job:
  *  - store_sync_failing  the store's sales haven't refreshed: last attempt failed, sign-in lost, or nothing
  *                        successful for over STORE_STALE_HOURS.
@@ -22,7 +27,7 @@ import type { SqlExecutor } from "./sql.ts";
  *                        on the day. Needs a stored row for all 8 days (a day with no orders has a row with 0).
  */
 
-export type AdAlertKind = "sync_failing" | "delivery_stopped" | "spend_spike";
+export type AdAlertKind = "sync_failing" | "delivery_stopped" | "spend_spike" | "below_break_even";
 export type StoreAlertKind = "store_sync_failing" | "orders_stopped";
 export type AlertKind = AdAlertKind | StoreAlertKind;
 
@@ -36,6 +41,10 @@ export interface AlertDetails {
   prior_total_minor?: string;
   prior_days?: number;
   spent_days?: number;
+  /** below_break_even: purchase value over the days (minor units), the client's gross margin ("40.00") */
+  value_minor?: string;
+  gross_margin_pct?: string;
+  days?: number;
   /** store_sync_failing: when the store's sales last refreshed; whether Zid's sign-in was lost */
   last_synced_at?: string | null;
   needs_reauth?: boolean;
@@ -66,6 +75,10 @@ export const MIN_SPENT_DAYS = 5;
 export const SPIKE_FACTOR = 2n;
 /** ...and at least this much in the account's currency (major units). */
 export const SPIKE_MIN_MAJOR = 100n;
+/** below_break_even looks at this many days, ending on the day... */
+export const BREAK_EVEN_DAYS = 3;
+/** ...in which the account spent at least this much in its currency (major units). */
+export const BREAK_EVEN_MIN_SPEND_MAJOR = 300n;
 /** A store whose sales last refreshed longer ago than this is "not refreshing" (the job runs every morning). */
 export const STORE_STALE_HOURS = 36;
 /** orders_stopped needs at least this many orders over the 7 days before (5 a day on average)... */
@@ -74,7 +87,7 @@ export const MIN_PRIOR_ORDERS = 35;
 /** Who an alert is about: an ad account or a store. */
 interface Target { workspace_id: string; client_id: string; ad_account_id: string | null; store_connection_id: string | null }
 interface Candidate { target: Target; kind: AlertKind; details: AlertDetails }
-interface Account { id: string; workspace_id: string; client_id: string; currency: string | null }
+interface Account { id: string; workspace_id: string; client_id: string; currency: string | null; platform: string }
 
 /** What the rules decide for one account's 8 days of spend (the 7 before `day`, then `day`). Pure; exported for tests. */
 export function spendRules(
@@ -95,6 +108,33 @@ export function spendRules(
   return [];
 }
 
+/** "40.00" -> 4000 (hundredths of a percent), exactly; null when not a margin in (0, 100]. */
+export function marginBasisPoints(text: string | null | undefined): number | null {
+  const m = /^(\d{1,3})(?:\.(\d{1,2}))?$/.exec(text ?? "");
+  if (!m) return null;
+  const bp = Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0"));
+  return bp > 0 && bp <= 10_000 ? bp : null;
+}
+
+/**
+ * below_break_even for one account's last BREAK_EVEN_DAYS days (oldest first; null = not known). Pure; exported for
+ * tests. ROAS < 100/m  <=>  value x marginBp < spend x 10000 (exact).
+ */
+export function breakEvenRule(
+  days: Array<{ spend: bigint | null; value: bigint | null }>, marginBp: number, currency: string, margin: string,
+): Array<{ kind: "below_break_even"; details: AlertDetails }> {
+  if (days.length !== BREAK_EVEN_DAYS || days.some((d) => d.spend === null || d.value === null)) return [];
+  const known = days as Array<{ spend: bigint; value: bigint }>;
+  const below = (spend: bigint, value: bigint) => spend > 0n && value * BigInt(marginBp) < spend * 10_000n;
+  const spend = known.reduce((a, d) => a + d.spend, 0n);
+  const value = known.reduce((a, d) => a + d.value, 0n);
+  if (spend < BREAK_EVEN_MIN_SPEND_MAJOR * 10n ** BigInt(minorUnitDigits(currency))) return [];
+  if (!below(spend, value) || !known.every((d) => below(d.spend, d.value))) return [];
+  return [{ kind: "below_break_even", details: {
+    currency, spend_minor: String(spend), value_minor: String(value), gross_margin_pct: margin, days: BREAK_EVEN_DAYS,
+  } }];
+}
+
 /** orders_stopped for one store's 8 days (the 7 before `day`, then `day`); null = no stored row. Pure; exported for tests. */
 export function orderRules(prior: Array<number | null>, day: { orders: number; cancelled: number } | null): Array<{ kind: "orders_stopped"; details: AlertDetails }> {
   if (prior.length !== 7 || prior.some((v) => v === null) || !day) return [];
@@ -108,7 +148,7 @@ export async function detectAlerts(db: SqlExecutor, args: { day: string }): Prom
   const { day } = args;
   const first = addDays(day, -7);
   const accounts = (await db.query(
-    `select id, workspace_id, client_id, currency from public.ad_accounts
+    `select id, workspace_id, client_id, currency, platform from public.ad_accounts
      where status = 'active' and external_id <> $1 order by id`,
     [DEMO_EXTERNAL_ID],
   )) as Account[];
@@ -135,12 +175,22 @@ export async function detectAlerts(db: SqlExecutor, args: { day: string }): Prom
   // Spend per account and day (campaign rows, like the dashboard); "known" only when every row has a spend.
   const spend = await db.query(
     `select ad_account_id, date::text as date, count(*)::int as n, count(spend_minor)::int as n_spend,
-            coalesce(sum(spend_minor), 0)::text as spend, count(distinct currency)::int as currencies, max(currency) as currency
+            coalesce(sum(spend_minor), 0)::text as spend, count(distinct currency)::int as currencies, max(currency) as currency,
+            count(purchase_value_minor)::int as n_web, coalesce(sum(purchase_value_minor), 0)::text as web,
+            count(app_purchase_value_minor)::int as n_app, coalesce(sum(app_purchase_value_minor), 0)::text as app,
+            count(shop_revenue_minor)::int as n_shop, coalesce(sum(shop_revenue_minor), 0)::text as shop
      from public.metric_daily
      where ad_account_id = any($1::uuid[]) and level = 'campaign' and date between $2::date and $3::date
      group by ad_account_id, date`,
     [ids, first, day],
   );
+
+  // Clients' gross margins and purchase value sources (ADR-035/038), for below_break_even.
+  const econ = new Map((await db.query(
+    `select client_id, gross_margin_pct::text as margin, value_sources from public.client_economics
+     where client_id = any($1::uuid[]) and gross_margin_pct is not null`,
+    [[...new Set(accounts.map((a) => a.client_id))]],
+  )).map((r) => [r.client_id as string, { margin: r.margin as string, sources: (r.value_sources as string[] | null) ?? ["website"] }]));
 
   const candidates: Candidate[] = [];
   for (const a of accounts) {
@@ -164,6 +214,23 @@ export async function detectAlerts(db: SqlExecutor, args: { day: string }): Prom
     };
     const prior = Array.from({ length: 7 }, (_, i) => on(addDays(first, i)));
     for (const hit of spendRules(prior, on(day), currency)) candidates.push({ target: adTarget(a), ...hit });
+
+    const e = econ.get(a.client_id);
+    const marginBp = marginBasisPoints(e?.margin);
+    if (e && marginBp !== null) {
+      // As in reports: in-app and TikTok Shop values are TikTok metrics; other platforms count their own purchase value.
+      const sources = a.platform === "tiktok" ? e.sources.filter((x) => x === "website" || x === "app" || x === "shop") : ["website"];
+      const used = sources.length ? sources : ["website"];
+      const valueOn = (d: string): bigint | null => {
+        const r = rows.find((x) => x.date === d);
+        if (!r) return 0n; // no delivery that day
+        const parts = used.map((src) => (src === "app" ? [r.n_app, r.app] : src === "shop" ? [r.n_shop, r.shop] : [r.n_web, r.web]) as [number, string]);
+        return parts.every(([n]) => n === r.n) ? parts.reduce((t, [, v]) => t + BigInt(v), 0n) : null;
+      };
+      const days = Array.from({ length: BREAK_EVEN_DAYS }, (_, i) => addDays(day, i - (BREAK_EVEN_DAYS - 1)))
+        .map((d) => ({ spend: on(d), value: valueOn(d) }));
+      for (const hit of breakEvenRule(days, marginBp, currency, e.margin)) candidates.push({ target: adTarget(a), ...hit });
+    }
   }
   return record(db, day, candidates);
 }

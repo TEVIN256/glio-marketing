@@ -26,6 +26,14 @@ describe("alert wording", () => {
     expect(alertTitle("spend_spike", dict.ar)).toBe("قفزة في الإنفاق");
   });
 
+  it("below break-even states ROAS, break-even and the stored sums", () => {
+    const be = item({ kind: "below_break_even", details: { currency: "SAR", spend_minor: "60000", value_minor: "120000", gross_margin_pct: "40.00", days: 3 } });
+    expect(alertLine(be, "en", dict.en)).toBe(
+      "ROAS 2.00 over the 3 days to 2026-12-08, below break-even 2.50 (gross margin 40%) on each of them: SAR 1,200.00 in purchase value for SAR 600.00 spent, as the platform has reported so far.");
+    expect(alertLine(be, "ar", dict.ar)).toContain("العائد على الإنفاق 2.00 في آخر 3 أيام حتى 2026-12-08، أقل من نقطة التعادل 2.50 (هامش الربح 40%)");
+    expect(alertTitle("below_break_even", dict.en)).toBe("Below break-even");
+  });
+
   it("store alerts: sales not refreshing, orders stopped", () => {
     const store = { ad_account_id: null, store_connection_id: "00000000-0000-4000-8000-0000000000ee", platform: "zid", account_name: "Test Store A1", external_id: "zid-1" };
     const failing = item({ ...store, kind: "store_sync_failing", details: { error_code: "ZID_UNAUTHORIZED", last_synced_at: "2026-12-06T05:30:00.000Z", needs_reauth: true } });

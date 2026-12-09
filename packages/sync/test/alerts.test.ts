@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TestDb, service, user } from "@glio/db/test-harness";
 import { addDays } from "@glio/core";
-import { type SqlExecutor, detectAlerts, spendRules } from "../src/index.ts";
+import { type SqlExecutor, detectAlerts, detectStoreAlerts, orderRules, spendRules } from "../src/index.ts";
 
 /** Daily alerts (ADR-063). SYNTHETIC data only. */
 let db: TestDb;
@@ -117,5 +117,109 @@ describe("detectAlerts (ADR-063)", () => {
     await exec.query("update client_alerts set date = '2026-01-01' where id = $1", [failing.id]);
     await detectAlerts(exec, { day: next });
     expect(await exec.query("select id from client_alerts where id = $1", [failing.id])).toEqual([]);
+  });
+});
+
+/** Store alerts (ADR-064). Each store has its own synthetic client (one Zid store per client). */
+const storeFor = async (
+  name: string, orders: Array<number | undefined>,
+  opts: { status?: string; error?: string | null; syncedHoursAgo?: number | null; connectedHoursAgo?: number; cancelledOnDay?: number } = {},
+) => {
+  const [c] = await exec.query("insert into clients (workspace_id, name) values ($1, $2) returning id", [ws, `Test Client ${name}`]);
+  const [st] = await exec.query(
+    `insert into store_connections (workspace_id, client_id, platform, external_store_id, name, currency, timezone, status, last_error_code,
+                                    last_synced_at, connected_at)
+     values ($1, $2, 'zid', $3, $4, 'SAR', 'Asia/Riyadh', $5, $6,
+             case when $7::int is null then null else now() - make_interval(hours => $7::int) end, now() - make_interval(hours => $8::int))
+     returning id`,
+    [ws, c!.id, `st-${name}`, `Test Store ${name}`, opts.status ?? "active", opts.error ?? null,
+      opts.syncedHoursAgo === undefined ? 2 : opts.syncedHoursAgo, opts.connectedHoursAgo ?? 24 * 30]);
+  const [p] = await exec.query(
+    `insert into store_payloads (workspace_id, client_id, connection_id, platform, endpoint, request_params, payload, payload_sha256)
+     values ($1, $2, $3::uuid, 'zid', '/test/', '{}', '{"orders": []}', md5($3::uuid::text) || md5($3::uuid::text)) returning id`,
+    [ws, c!.id, st!.id]);
+  for (let i = 0; i < orders.length; i++) {
+    const n = orders[i];
+    if (n === undefined) continue;
+    const cancelled = i === 7 ? opts.cancelledOnDay ?? 0 : 0;
+    await exec.query(
+      `insert into store_sales_daily (workspace_id, client_id, connection_id, platform, date, currency, orders, gross_sales_minor,
+                                      cancelled_orders, refunded_orders, refunded_minor, partially_refunded_orders, net_sales_minor, raw_payload_id)
+       values ($1, $2, $3, 'zid', $4, 'SAR', $5, $6, $7, 0, 0, 0, $6, $8)`,
+      [ws, c!.id, st!.id, addDays(DAY, i - 7), n, String(n * 10000), cancelled, p!.id]);
+  }
+  return st!.id as string;
+};
+
+describe("store alert rules (ADR-064)", () => {
+  it("orders stopped: orders every day of the 7 before (at least 35), none on the day", () => {
+    const week = [10, 6, 5, 5, 4, 3, 2]; // 35
+    expect(orderRules(week, { orders: 0, cancelled: 4 })).toEqual([{ kind: "orders_stopped", details: {
+      prior_orders: 35, prior_days: 7, orders: 0, cancelled_orders: 4 } }]);
+    expect(orderRules([10, 6, 5, 5, 4, 3, 1], { orders: 0, cancelled: 0 })).toEqual([]); // 34: too few to be sure
+    expect(orderRules([20, 20, 0, 20, 20, 20, 20], { orders: 0, cancelled: 0 })).toEqual([]); // a day without orders before
+    expect(orderRules(Array(7).fill(10) as number[], { orders: 1, cancelled: 0 })).toEqual([]);
+    expect(orderRules([10, 10, null, 10, 10, 10, 10], { orders: 0, cancelled: 0 })).toEqual([]); // a day not stored
+    expect(orderRules(Array(7).fill(10) as number[], null)).toEqual([]);
+  });
+});
+
+describe("detectStoreAlerts (ADR-064)", () => {
+  it("finds stores not refreshing and orders stopping, from stored rows only", async () => {
+    const stopped = await storeFor("ST1", [...Array(7).fill(10), 0], { cancelledOnDay: 3 });
+    await storeFor("ST2", [...Array(7).fill(4), 0]); // 28 orders: too few
+    await storeFor("ST3", [...Array(6).fill(10), undefined, 0]); // a day missing
+    await storeFor("ST4", [...Array(7).fill(10), 9]); // healthy
+    const reauth = await storeFor("ST5", [...Array(7).fill(10), 0], { status: "needs_reauth", error: "ZID_UNAUTHORIZED", syncedHoursAgo: 50 });
+    const stale = await storeFor("ST6", [...Array(7).fill(10), undefined], { syncedHoursAgo: 48 });
+    await storeFor("ST7", [], { syncedHoursAgo: null, connectedHoursAgo: 3 }); // just connected, first job not run yet
+    const never = await storeFor("ST8", [], { syncedHoursAgo: null, connectedHoursAgo: 72 }); // connected 3 days ago, never refreshed
+
+    const created = await detectStoreAlerts(exec, { day: DAY });
+    const by = Object.fromEntries(created.map((a) => [a.store_connection_id, a]));
+    expect(created.map((a) => a.ad_account_id)).toEqual([null, null, null, null]);
+    expect(Object.keys(by).sort()).toEqual([stopped, reauth, stale, never].sort());
+    expect(by[stopped]).toMatchObject({ kind: "orders_stopped", date: DAY, details: { prior_orders: 70, orders: 0, cancelled_orders: 3 } });
+    expect(by[reauth]).toMatchObject({ kind: "store_sync_failing", details: { error_code: "ZID_UNAUTHORIZED", needs_reauth: true } });
+    expect(by[stale]).toMatchObject({ kind: "store_sync_failing", details: { error_code: null, needs_reauth: false } });
+    expect(Date.now() - Date.parse(by[stale]!.details.last_synced_at!)).toBeGreaterThan(47 * 3600_000);
+    expect(by[never]).toMatchObject({ kind: "store_sync_failing", details: { last_synced_at: null } });
+
+    expect(await detectStoreAlerts(exec, { day: DAY })).toEqual([]); // again: nothing new
+    // The ad-account check doesn't touch store alerts, and vice versa.
+    const [n] = await exec.query("select count(*)::int as n from client_alerts where store_connection_id is not null");
+    expect(n!.n).toBe(4);
+  });
+
+  it("continues the next day without a second email; disconnecting the store deletes its alerts", async () => {
+    const next = addDays(DAY, 1);
+    const reauth = (await exec.query("select id from store_connections where external_store_id = 'st-ST5'"))[0]!.id;
+    const created = await detectStoreAlerts(exec, { day: next });
+    const again = created.find((a) => a.store_connection_id === reauth)!;
+    expect(again).toMatchObject({ kind: "store_sync_failing", details: { since: DAY } });
+    const [row] = await exec.query("select notified_at from client_alerts where id = $1", [again.id]);
+    expect(row!.notified_at).not.toBeNull();
+
+    await exec.query("delete from store_connections where id = $1", [reauth]);
+    expect(await exec.query("select id from client_alerts where store_connection_id = $1", [reauth])).toEqual([]);
+  });
+
+  it("an alert is about an ad account or a store, never both, with a matching kind", async () => {
+    const acct = (await exec.query("select id, client_id from ad_accounts where external_id = 'al-spike'"))[0]!;
+    const store = (await exec.query("select id, client_id from store_connections where external_store_id = 'st-ST4'"))[0]!;
+    const bad = [
+      [acct.client_id, acct.id, null, "orders_stopped"],
+      [store.client_id, null, store.id, "spend_spike"],
+      [store.client_id, null, null, "store_sync_failing"],
+    ];
+    for (const [clientId, a, st, kind] of bad) {
+      await expect(exec.query(
+        "insert into client_alerts (workspace_id, client_id, ad_account_id, store_connection_id, kind, date) values ($1, $2, $3, $4, $5, '2026-01-05')",
+        [ws, clientId, a, st, kind])).rejects.toThrow(/client_alerts_kind_check/);
+    }
+    // A store of another client can't be named (the foreign key includes the client).
+    await expect(exec.query(
+      "insert into client_alerts (workspace_id, client_id, store_connection_id, kind, date) values ($1, $2, $3, 'orders_stopped', '2026-01-05')",
+      [ws, client, store.id])).rejects.toThrow(/client_alerts_store_fkey/);
   });
 });

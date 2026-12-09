@@ -37,9 +37,9 @@ export default async function WorkspacePage({
     supabase.from("client_onboarding").select("client_id, completed_at").eq("workspace_id", ws).is("completed_at", null),
     supabase.from("onboarding_items").select("client_id, status, waiting_on, blocks_launch").eq("workspace_id", ws),
     // Daily alerts (ADR-063) from the last few days; RLS returns nothing to client viewers.
-    supabase.from("client_alerts").select("client_id, ad_account_id, kind, date, details").eq("workspace_id", ws).gte("date", addDays(todayIn("Asia/Riyadh"), -3)),
+    supabase.from("client_alerts").select("client_id, ad_account_id, store_connection_id, kind, date, details").eq("workspace_id", ws).gte("date", addDays(todayIn("Asia/Riyadh"), -3)),
   ]);
-  const alerts = latestAlerts((alertRows ?? []) as Array<AlertLike & { client_id: string; ad_account_id: string }>);
+  const alerts = latestAlerts((alertRows ?? []) as Array<AlertLike & { client_id: string; ad_account_id: string | null; store_connection_id: string | null }>);
   const openOnboarding = new Set((onboardings ?? []).map((o) => o.client_id as string));
 
   // A business has exactly one client (itself): go straight to its dashboard.

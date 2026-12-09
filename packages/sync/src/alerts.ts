@@ -14,9 +14,17 @@ import type { SqlExecutor } from "./sql.ts";
  * The spend rules need GLIO's data for those 8 days to be complete (a succeeded refresh covering them, every
  * row's spend known); otherwise they say nothing rather than guess. One row per account, kind and day. An alert
  * that was already raised the day before is "continuing": recorded (with the day it started), not emailed again.
+ *
+ * Stores (ADR-064), checked by detectStoreAlerts after the store job:
+ *  - store_sync_failing  the store's sales haven't refreshed: last attempt failed, sign-in lost, or nothing
+ *                        successful for over STORE_STALE_HOURS.
+ *  - orders_stopped      orders on every one of the 7 days before (at least MIN_PRIOR_ORDERS in all), and none
+ *                        on the day. Needs a stored row for all 8 days (a day with no orders has a row with 0).
  */
 
-export type AlertKind = "sync_failing" | "delivery_stopped" | "spend_spike";
+export type AdAlertKind = "sync_failing" | "delivery_stopped" | "spend_spike";
+export type StoreAlertKind = "store_sync_failing" | "orders_stopped";
+export type AlertKind = AdAlertKind | StoreAlertKind;
 
 export interface AlertDetails {
   /** sync_failing */
@@ -28,6 +36,13 @@ export interface AlertDetails {
   prior_total_minor?: string;
   prior_days?: number;
   spent_days?: number;
+  /** store_sync_failing: when the store's sales last refreshed; whether Zid's sign-in was lost */
+  last_synced_at?: string | null;
+  needs_reauth?: boolean;
+  /** orders_stopped: orders on the 7 days before and on the day; orders cancelled on the day */
+  prior_orders?: number;
+  orders?: number;
+  cancelled_orders?: number;
   /** set when the same alert was raised the day before: the first day of the streak */
   since?: string;
 }
@@ -36,7 +51,8 @@ export interface NewAlert {
   id: string;
   workspace_id: string;
   client_id: string;
-  ad_account_id: string;
+  ad_account_id: string | null;
+  store_connection_id: string | null;
   kind: AlertKind;
   date: string;
   details: AlertDetails;
@@ -50,8 +66,14 @@ export const MIN_SPENT_DAYS = 5;
 export const SPIKE_FACTOR = 2n;
 /** ...and at least this much in the account's currency (major units). */
 export const SPIKE_MIN_MAJOR = 100n;
+/** A store whose sales last refreshed longer ago than this is "not refreshing" (the job runs every morning). */
+export const STORE_STALE_HOURS = 36;
+/** orders_stopped needs at least this many orders over the 7 days before (5 a day on average)... */
+export const MIN_PRIOR_ORDERS = 35;
 
-interface Candidate { account: Account; kind: AlertKind; details: AlertDetails }
+/** Who an alert is about: an ad account or a store. */
+interface Target { workspace_id: string; client_id: string; ad_account_id: string | null; store_connection_id: string | null }
+interface Candidate { target: Target; kind: AlertKind; details: AlertDetails }
 interface Account { id: string; workspace_id: string; client_id: string; currency: string | null }
 
 /** What the rules decide for one account's 8 days of spend (the 7 before `day`, then `day`). Pure; exported for tests. */
@@ -71,6 +93,15 @@ export function spendRules(
   // day >= 2 x (total / 7)  <=>  day x 7 >= 2 x total (exact, no rounding)
   if (dayMinor * 7n >= SPIKE_FACTOR * total && dayMinor >= minimum) return [{ kind: "spend_spike", details }];
   return [];
+}
+
+/** orders_stopped for one store's 8 days (the 7 before `day`, then `day`); null = no stored row. Pure; exported for tests. */
+export function orderRules(prior: Array<number | null>, day: { orders: number; cancelled: number } | null): Array<{ kind: "orders_stopped"; details: AlertDetails }> {
+  if (prior.length !== 7 || prior.some((v) => v === null) || !day) return [];
+  const known = prior as number[];
+  const total = known.reduce((a, b) => a + b, 0);
+  if (known.some((v) => v === 0) || total < MIN_PRIOR_ORDERS || day.orders !== 0) return [];
+  return [{ kind: "orders_stopped", details: { prior_orders: total, prior_days: 7, orders: 0, cancelled_orders: day.cancelled } }];
 }
 
 export async function detectAlerts(db: SqlExecutor, args: { day: string }): Promise<NewAlert[]> {
@@ -115,7 +146,7 @@ export async function detectAlerts(db: SqlExecutor, args: { day: string }): Prom
   for (const a of accounts) {
     const run = latest.find((r) => r.ad_account_id === a.id);
     if (run?.status === "failed") {
-      candidates.push({ account: a, kind: "sync_failing", details: {
+      candidates.push({ target: adTarget(a), kind: "sync_failing", details: {
         error_code: run.error_code ?? null,
         last_succeeded_at: run.last_succeeded_at ? new Date(run.last_succeeded_at).toISOString() : null,
       } });
@@ -132,23 +163,74 @@ export async function detectAlerts(db: SqlExecutor, args: { day: string }): Prom
       return !r ? 0n : r.n_spend < r.n ? null : BigInt(r.spend);
     };
     const prior = Array.from({ length: 7 }, (_, i) => on(addDays(first, i)));
-    for (const hit of spendRules(prior, on(day), currency)) candidates.push({ account: a, ...hit });
+    for (const hit of spendRules(prior, on(day), currency)) candidates.push({ target: adTarget(a), ...hit });
   }
+  return record(db, day, candidates);
+}
+
+const adTarget = (a: Account): Target => ({ workspace_id: a.workspace_id, client_id: a.client_id, ad_account_id: a.id, store_connection_id: null });
+
+/**
+ * Store alerts (ADR-064), run after the morning store job for `day` (the day that just ended, Riyadh).
+ * Only active-or-failing connected stores; each store's figures in its own currency are not needed (orders only).
+ */
+export async function detectStoreAlerts(db: SqlExecutor, args: { day: string }): Promise<NewAlert[]> {
+  const { day } = args;
+  const first = addDays(day, -7);
+  const stores = await db.query(
+    `select id, workspace_id, client_id, status, last_error_code, last_synced_at,
+            (last_synced_at is null or last_synced_at < now() - make_interval(hours => $1)) as stale,
+            connected_at < now() - make_interval(hours => $1) as settled
+     from public.store_connections order by id`,
+    [STORE_STALE_HOURS],
+  );
+  if (stores.length === 0) return [];
+  const days = await db.query(
+    `select connection_id, date::text as date, orders, cancelled_orders
+     from public.store_sales_daily where connection_id = any($1::uuid[]) and date between $2::date and $3::date`,
+    [stores.map((s) => s.id), first, day],
+  );
+  const candidates: Candidate[] = [];
+  for (const s of stores) {
+    const target: Target = { workspace_id: s.workspace_id, client_id: s.client_id, ad_account_id: null, store_connection_id: s.id };
+    // A store connected in the last day and a half hasn't had a morning job yet: not "stale".
+    if (s.status === "needs_reauth" || s.last_error_code || (s.stale && s.settled)) {
+      candidates.push({ target, kind: "store_sync_failing", details: {
+        error_code: s.last_error_code ?? null,
+        last_synced_at: s.last_synced_at ? new Date(s.last_synced_at).toISOString() : null,
+        needs_reauth: s.status === "needs_reauth",
+      } });
+      continue; // its figures may be incomplete: no order rules
+    }
+    const rows = days.filter((r) => r.connection_id === s.id);
+    const at = (d: string) => rows.find((r) => r.date === d);
+    const prior = Array.from({ length: 7 }, (_, i) => at(addDays(first, i))?.orders ?? null) as Array<number | null>;
+    const r = at(day);
+    for (const hit of orderRules(prior, r ? { orders: r.orders, cancelled: r.cancelled_orders } : null)) candidates.push({ target, ...hit });
+  }
+  return record(db, day, candidates);
+}
+
+/** Store the day's alerts (once per target, kind and day), mark continuing ones, and purge old rows. */
+async function record(db: SqlExecutor, day: string, candidates: Candidate[]): Promise<NewAlert[]> {
 
   const created: NewAlert[] = [];
   for (const c of candidates) {
+    const t = c.target;
+    const store = t.store_connection_id !== null;
     // The same alert yesterday: this is a continuing one (keep its first day, don't email again).
     const [before] = await db.query(
-      "select date::text as date, details from public.client_alerts where ad_account_id = $1 and kind = $2 and date = $3::date",
-      [c.account.id, c.kind, addDays(day, -1)],
+      `select date::text as date, details from public.client_alerts
+       where ${store ? "store_connection_id" : "ad_account_id"} = $1 and kind = $2 and date = $3::date`,
+      [store ? t.store_connection_id : t.ad_account_id, c.kind, addDays(day, -1)],
     );
     const details: AlertDetails = before ? { ...c.details, since: (before.details?.since as string | undefined) ?? before.date } : c.details;
     const [row] = await db.query(
-      `insert into public.client_alerts (workspace_id, client_id, ad_account_id, kind, date, details, notified_at)
-       values ($1, $2, $3, $4, $5::date, $6, case when $7 then now() end)
-       on conflict (ad_account_id, kind, date) do nothing
-       returning id, workspace_id, client_id, ad_account_id, kind, date::text as date, details`,
-      [c.account.workspace_id, c.account.client_id, c.account.id, c.kind, day, JSON.stringify(details), Boolean(before)],
+      `insert into public.client_alerts (workspace_id, client_id, ad_account_id, store_connection_id, kind, date, details, notified_at)
+       values ($1, $2, $3, $4, $5, $6::date, $7, case when $8 then now() end)
+       on conflict (${store ? "store_connection_id" : "ad_account_id"}, kind, date) do nothing
+       returning id, workspace_id, client_id, ad_account_id, store_connection_id, kind, date::text as date, details`,
+      [t.workspace_id, t.client_id, t.ad_account_id, t.store_connection_id, c.kind, day, JSON.stringify(details), Boolean(before)],
     );
     if (row) created.push(row as NewAlert);
   }

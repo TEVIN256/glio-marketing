@@ -8,8 +8,11 @@ import { riyadhDateTime } from "./sync-status";
  * figure, formatted; the only derived number is "x times the daily average", an exact ratio rounded for display.
  */
 
-export type AlertKind = "sync_failing" | "delivery_stopped" | "spend_spike";
-export const ALERT_KINDS: AlertKind[] = ["sync_failing", "delivery_stopped", "spend_spike"];
+export type AlertKind = "sync_failing" | "delivery_stopped" | "spend_spike" | "store_sync_failing" | "orders_stopped";
+/** Display order: refreshes failing first (other figures may be incomplete), then stopped, then spikes. */
+export const ALERT_KINDS: AlertKind[] = ["sync_failing", "store_sync_failing", "orders_stopped", "delivery_stopped", "spend_spike"];
+/** Kinds shown with the "problem" (red) colour; the rest are "look at this" (amber). */
+export const URGENT_ALERT_KINDS: AlertKind[] = ["sync_failing", "store_sync_failing", "orders_stopped"];
 
 export interface AlertLike {
   kind: AlertKind;
@@ -18,7 +21,10 @@ export interface AlertLike {
 }
 
 export function alertTitle(kind: AlertKind, t: Dict): string {
-  return { sync_failing: t.alertTitleSyncFailing, delivery_stopped: t.alertTitleStopped, spend_spike: t.alertTitleSpike }[kind];
+  return {
+    sync_failing: t.alertTitleSyncFailing, delivery_stopped: t.alertTitleStopped, spend_spike: t.alertTitleSpike,
+    store_sync_failing: t.alertTitleStoreSyncFailing, orders_stopped: t.alertTitleOrdersStopped,
+  }[kind];
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v : null);
@@ -33,6 +39,17 @@ export function alertLine(a: AlertLike, lang: "ar" | "en", t: Dict, day: (d: str
     line = fill(t.alertSyncFailingLine, { code: str(d.error_code) ?? "UNKNOWN", when: last ? dt(last) : t.alertNever });
     const hint = hintFor(str(d.error_code), lang);
     if (hint) line += ` ${hint}`;
+  } else if (a.kind === "store_sync_failing") {
+    const last = str(d.last_synced_at);
+    const code = str(d.error_code);
+    const when = last ? dt(last) : t.alertNever;
+    line = code ? fill(t.alertStoreSyncFailingLine, { code, when }) : fill(t.alertStoreStaleLine, { when });
+    const hint = hintFor(code ?? (d.needs_reauth === true ? "ZID_UNAUTHORIZED" : null), lang);
+    if (hint) line += ` ${hint}`;
+  } else if (a.kind === "orders_stopped") {
+    line = fill(t.alertOrdersStoppedLine, { day: day(a.date), n: String(d.prior_orders ?? "") });
+    const cancelled = Number(d.cancelled_orders ?? 0);
+    if (cancelled > 0) line += ` ${fill(t.alertOrdersCancelled, { n: String(cancelled) })}`;
   } else {
     const currency = str(d.currency) ?? "";
     const money = (v: unknown) => (str(v) && currency ? formatMoney(BigInt(str(v)!), currency, lang, "latn") : "—");
@@ -49,11 +66,11 @@ export function alertLine(a: AlertLike, lang: "ar" | "en", t: Dict, day: (d: str
   return since ? `${line} ${fill(t.alertSince, { date: day(since) })}` : line;
 }
 
-/** The newest alert per ad account and kind (a continuing alert appears once, with its latest day). */
-export function latestAlerts<T extends AlertLike & { ad_account_id: string }>(rows: T[]): T[] {
+/** The newest alert per ad account (or store) and kind (a continuing alert appears once, with its latest day). */
+export function latestAlerts<T extends AlertLike & { ad_account_id: string | null; store_connection_id?: string | null }>(rows: T[]): T[] {
   const best = new Map<string, T>();
   for (const r of rows) {
-    const k = `${r.ad_account_id}:${r.kind}`;
+    const k = `${r.ad_account_id ?? r.store_connection_id}:${r.kind}`;
     const cur = best.get(k);
     if (!cur || r.date > cur.date) best.set(k, r);
   }

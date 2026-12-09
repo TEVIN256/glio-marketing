@@ -206,11 +206,14 @@ export interface AlertItem {
   workspace_id: string;
   client_id: string;
   client_name: string;
-  ad_account_id: string;
+  /** exactly one of these: the alert is about an ad account or a connected store (ADR-064) */
+  ad_account_id: string | null;
+  store_connection_id: string | null;
+  /** the ad platform, or the store platform ("zid"); name and external id of the account or store */
   platform: string;
   account_name: string | null;
   external_id: string;
-  kind: "sync_failing" | "delivery_stopped" | "spend_spike";
+  kind: "sync_failing" | "delivery_stopped" | "spend_spike" | "store_sync_failing" | "orders_stopped";
   date: string;
   details: Record<string, unknown>;
 }
@@ -234,13 +237,15 @@ export const ALERT_EMAIL_MAX_AGE_DAYS = 2;
  */
 export async function notifyClientAlerts(deps: AlertNotifyDeps, args: { today: string }): Promise<NotifyResult[]> {
   const items = (await deps.db.query(
-    `select al.id, al.workspace_id, al.client_id, c.name as client_name, al.ad_account_id, a.platform, a.name as account_name,
-            a.external_id, al.kind, al.date::text as date, al.details
+    `select al.id, al.workspace_id, al.client_id, c.name as client_name, al.ad_account_id, al.store_connection_id,
+            coalesce(a.platform, st.platform) as platform, coalesce(a.name, st.name) as account_name,
+            coalesce(a.external_id, st.external_store_id) as external_id, al.kind, al.date::text as date, al.details
      from public.client_alerts al
-     join public.ad_accounts a on a.id = al.ad_account_id
+     left join public.ad_accounts a on a.id = al.ad_account_id
+     left join public.store_connections st on st.id = al.store_connection_id
      join public.clients c on c.id = al.client_id
      where al.notified_at is null and al.date >= $1::date - $2::int
-     order by al.workspace_id, c.name, al.kind, a.name`,
+     order by al.workspace_id, c.name, al.kind, coalesce(a.name, st.name)`,
     [args.today, ALERT_EMAIL_MAX_AGE_DAYS],
   )) as AlertItem[];
 

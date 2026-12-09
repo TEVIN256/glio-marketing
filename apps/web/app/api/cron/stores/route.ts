@@ -1,8 +1,10 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { addDays, todayIn } from "@glio/core";
+import { detectStoreAlerts } from "@glio/sync";
 import { cronAuthorized } from "@/lib/cron-auth";
 import { env } from "@/lib/env";
 import { describeError } from "@/lib/errors";
+import { notifyAlerts } from "@/lib/notify-run";
 import { serverDb } from "@/lib/server-db";
 import { syncClientStore } from "@/lib/store";
 
@@ -12,7 +14,9 @@ export const maxDuration = 60;
  * Daily store-sales job (vercel.json, 05:30 UTC = 08:30 Riyadh), separate from the main daily job
  * because a busy store needs ~1 Zid request per 100 orders per day (WAKE UP: ~3 a day, ~2 s each).
  * For each connected Zid store, within a shared ~50 s budget: days of the last 30 with no figures
- * first, then the others newest first (later cancellations and refunds). Only Vercel Cron may call it.
+ * first, then the others newest first (later cancellations and refunds). Then the store alerts for
+ * yesterday (ADR-064) and their email (ad-account alerts were emailed by the daily job at 05:00).
+ * Only Vercel Cron may call it.
  */
 export async function GET(request: NextRequest) {
   if (!cronAuthorized(request.headers.get("authorization"), env.cronSecret())) {
@@ -38,6 +42,14 @@ export async function GET(request: NextRequest) {
       stores.push({ client: rows[i]!.client_id, ok: false, code: describeError(err).code });
     }
   }
-  console.info(JSON.stringify({ event: "daily_store_job", stores }));
-  return NextResponse.json({ stores });
+  let alerts: Record<string, unknown>;
+  try {
+    const created = await detectStoreAlerts(db, { day: yesterday });
+    alerts = { created: created.length, kinds: created.map((a) => a.kind) };
+  } catch (err) {
+    alerts = { error: describeError(err).code };
+  }
+  const alertsNotified = (await notifyAlerts(todayIn("Asia/Riyadh"))).map((r) => ({ workspace: r.workspaceId, alerts: r.items, sent: r.sent, failed: r.failed }));
+  console.info(JSON.stringify({ event: "daily_store_job", stores, alerts, alertsNotified }));
+  return NextResponse.json({ stores, alerts, alertsNotified });
 }

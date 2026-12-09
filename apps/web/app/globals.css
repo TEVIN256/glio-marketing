@@ -147,7 +147,7 @@ pre.payload { direction: ltr; text-align: left; overflow: auto; max-height: 420p
 .custom-range button { padding-block: 7px; }
 .alert-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .alert-item { border: 1px solid var(--line, #e3e8f0); border-inline-start: 4px solid #d97706; border-radius: 10px; padding: 10px 14px; }
-.alert-item.alert-sync_failing { border-inline-start-color: #b42318; }
+.alert-item.alert-sync_failing, .alert-item.alert-store_sync_failing, .alert-item.alert-orders_stopped { border-inline-start-color: #b42318; }
 .alert-item p { margin: 4px 0 0; }
 .notice .inline-form { display: inline-block; margin-inline-start: 10px; }
 .notice .inline-form button { padding-block: 4px; }

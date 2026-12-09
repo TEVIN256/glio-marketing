@@ -4,10 +4,10 @@ import { alertLine, alertTitle, latestAlerts } from "@/lib/alerts";
 import { renderAlertsEmail } from "@/lib/alerts-email";
 import { dict } from "@/lib/i18n";
 
-/** Daily alerts wording and email (ADR-063). SYNTHETIC data. */
+/** Daily alerts wording and email (ADR-063, stores ADR-064). SYNTHETIC data. */
 const item = (over: Partial<AlertItem>): AlertItem => ({
   id: "00000000-0000-4000-8000-000000000001", workspace_id: "00000000-0000-4000-8000-0000000000aa",
-  client_id: "00000000-0000-4000-8000-0000000000cc", client_name: "Test Client A1", ad_account_id: "00000000-0000-4000-8000-0000000000dd",
+  client_id: "00000000-0000-4000-8000-0000000000cc", client_name: "Test Client A1", ad_account_id: "00000000-0000-4000-8000-0000000000dd", store_connection_id: null,
   platform: "tiktok", account_name: "Test Account <A1>", external_id: "tt-1", kind: "delivery_stopped", date: "2026-12-08",
   details: { currency: "SAR", spend_minor: "0", prior_total_minor: "70000", prior_days: 7, spent_days: 7 }, ...over,
 });
@@ -26,6 +26,26 @@ describe("alert wording", () => {
     expect(alertTitle("spend_spike", dict.ar)).toBe("قفزة في الإنفاق");
   });
 
+  it("store alerts: sales not refreshing, orders stopped", () => {
+    const store = { ad_account_id: null, store_connection_id: "00000000-0000-4000-8000-0000000000ee", platform: "zid", account_name: "Test Store A1", external_id: "zid-1" };
+    const failing = item({ ...store, kind: "store_sync_failing", details: { error_code: "ZID_UNAUTHORIZED", last_synced_at: "2026-12-06T05:30:00.000Z", needs_reauth: true } });
+    expect(alertLine(failing, "en", dict.en)).toBe(
+      "GLIO couldn't refresh this store's sales (ZID_UNAUTHORIZED). Last successful refresh: 2026-12-06 08:30. Zid refused the store's sign-in: reconnect the store (the app may have been uninstalled).");
+    const stale = item({ ...store, kind: "store_sync_failing", details: { error_code: null, last_synced_at: "2026-12-06T05:30:00.000Z", needs_reauth: false } });
+    expect(alertLine(stale, "en", dict.en)).toBe("This store's sales haven't refreshed since 2026-12-06 08:30.");
+    expect(alertLine(item({ ...store, kind: "store_sync_failing", details: { needs_reauth: true } }), "en", dict.en)).toContain("reconnect the store");
+    const stopped = item({ ...store, kind: "orders_stopped", details: { prior_orders: 140, prior_days: 7, orders: 0, cancelled_orders: 0 } });
+    expect(alertLine(stopped, "en", dict.en)).toBe("No orders on 2026-12-08, after 140 orders over the 7 days before (orders every day).");
+    expect(alertLine(stopped, "ar", dict.ar)).toBe("لا طلبات في 2026-12-08، بعد 140 طلب في الأيام السبعة السابقة (مع طلبات في كل يوم منها).");
+    const voided = item({ ...store, kind: "orders_stopped", details: { prior_orders: 140, prior_days: 7, orders: 0, cancelled_orders: 12 } });
+    expect(alertLine(voided, "en", dict.en)).toMatch(/12 orders were cancelled that day: check the store's payments\.$/);
+    expect(alertTitle("orders_stopped", dict.en)).toBe("Orders stopped");
+    const email = renderAlertsEmail({ workspaceId: "ws", workspaceName: "Test Agency A", items: [stopped], appUrl: "https://app.example.test", contactEmail: "info@example.test" });
+    expect(email.text).toContain("- Test Client A1 · Zid: Test Store A1");
+    expect(email.text).toContain("- Test Client A1 · زد: Test Store A1");
+    expect(email.html).toContain("border-right:4px solid #b42318");
+  });
+
   it("shows a continuing alert once, newest day first", () => {
     const rows = [
       { ad_account_id: "a", kind: "sync_failing" as const, date: "2026-12-07", details: {} },
@@ -33,6 +53,15 @@ describe("alert wording", () => {
       { ad_account_id: "b", kind: "spend_spike" as const, date: "2026-12-08", details: {} },
     ];
     expect(latestAlerts(rows).map((r) => [r.ad_account_id, r.date])).toEqual([["a", "2026-12-08"], ["b", "2026-12-08"]]);
+    // A store and an ad account with the same kind of problem are separate; refresh problems come first.
+    const mixed = [
+      { ad_account_id: "b", store_connection_id: null, kind: "spend_spike" as const, date: "2026-12-08", details: {} },
+      { ad_account_id: null, store_connection_id: "s", kind: "orders_stopped" as const, date: "2026-12-07", details: {} },
+      { ad_account_id: null, store_connection_id: "s", kind: "orders_stopped" as const, date: "2026-12-08", details: {} },
+      { ad_account_id: null, store_connection_id: "s", kind: "store_sync_failing" as const, date: "2026-12-08", details: {} },
+    ];
+    expect(latestAlerts(mixed).map((r) => [r.ad_account_id ?? r.store_connection_id, r.kind, r.date])).toEqual([
+      ["s", "store_sync_failing", "2026-12-08"], ["s", "orders_stopped", "2026-12-08"], ["b", "spend_spike", "2026-12-08"]]);
   });
 });
 
@@ -42,7 +71,7 @@ describe("alerts email", () => {
       workspaceId: "ws", workspaceName: "Test Agency A\r\nBcc: x@example.test", items: [item({}), item({ kind: "spend_spike", details: { currency: "SAR", spend_minor: "45000", prior_total_minor: "70000" } })],
       appUrl: "https://app.example.test/", contactEmail: "info@example.test",
     });
-    expect(email.subject).toBe("GLIO: حسابات تحتاج انتباهك · Ad accounts that need attention · Test Agency A Bcc: x@example.test");
+    expect(email.subject).toBe("GLIO: تنبيهات تحتاج انتباهك · Alerts that need attention · Test Agency A Bcc: x@example.test");
     expect(email.subject).not.toMatch(/[\r\n]/);
     expect(email.html.indexOf("يحتاج انتباهك")).toBeLessThan(email.html.indexOf("Needs attention"));
     expect(email.html).toContain("Test Account &lt;A1&gt;");

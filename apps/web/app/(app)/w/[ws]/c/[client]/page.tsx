@@ -115,10 +115,10 @@ export default async function ClientDashboard({
   const onbSum = summarizeOnboarding((onbItems ?? []) as Parameters<typeof summarizeOnboarding>[0]);
   // Daily alerts (ADR-063) from the last few days, newest per account and kind; RLS returns nothing to client viewers.
   const { data: alertRows } = access.canGenerate
-    ? await supabase.from("client_alerts").select("id, ad_account_id, kind, date, details").eq("client_id", client)
+    ? await supabase.from("client_alerts").select("id, ad_account_id, store_connection_id, kind, date, details").eq("client_id", client)
       .gte("date", addDays(today, -3)).order("date", { ascending: false })
     : { data: null };
-  const alerts = latestAlerts((alertRows ?? []) as Array<AlertLike & { id: string; ad_account_id: string }>);
+  const alerts = latestAlerts((alertRows ?? []) as Array<AlertLike & { id: string; ad_account_id: string | null; store_connection_id: string | null }>);
 
   const adAccounts = (tiktokRows ?? []).filter((a) => a.external_id !== DEMO_EXTERNAL_ID);
   const tiktokAccounts = adAccounts.filter((a) => a.platform === "tiktok");
@@ -324,12 +324,16 @@ export default async function ClientDashboard({
           <p className="muted fine-print">{t.alertsIntro}</p>
           <ul className="alert-list">
             {alerts.map((a) => {
+              // An ad account, or the client's store (ADR-064).
               const acct = adAccounts.find((x) => x.id === a.ad_account_id);
+              const store = a.store_connection_id && storeView?.connection.id === a.store_connection_id ? storeView.connection : null;
+              const platform = acct?.platform ?? (store ? "zid" : "");
+              const name = acct ? acct.name ?? acct.external_id : store ? store.name ?? store.externalStoreId : "";
               return (
                 <li key={a.id} className={`alert-item alert-${a.kind}`}>
                   <div className="alert-head">
                     <strong>{alertTitle(a.kind, t)}</strong>
-                    <span className="muted"> · {SCOPE_LABELS[acct?.platform ?? ""]?.[lang] ?? acct?.platform} · <bdi>{acct?.name ?? acct?.external_id}</bdi></span>
+                    <span className="muted"> · {SCOPE_LABELS[platform]?.[lang] ?? platform} · <bdi>{name}</bdi></span>
                   </div>
                   <p>{isolateNumbers(alertLine(a, lang, t, df.day, df.dt))}</p>
                 </li>

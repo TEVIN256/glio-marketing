@@ -1,5 +1,5 @@
 import { type AlertItem, type RenderedNotification, SCOPE_LABELS, escapeHtml, isolateHtml } from "@glio/reports";
-import { type AlertKind, alertLine, alertTitle } from "./alerts";
+import { type AlertKind, URGENT_ALERT_KINDS, alertLine, alertTitle } from "./alerts";
 import { dict } from "./i18n";
 
 /**
@@ -10,7 +10,7 @@ export function renderAlertsEmail(args: { workspaceId: string; workspaceName: st
   const base = args.appUrl.replace(/\/$/, "");
   const ws = args.workspaceName.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 80);
   const subject = `${dict.en.emailAlertsSubject} · ${ws}`.slice(0, 200);
-  const tone: Record<AlertKind, string> = { sync_failing: "#b42318", delivery_stopped: "#d97706", spend_spike: "#d97706" };
+  const tone = (k: AlertKind) => (URGENT_ALERT_KINDS.includes(k) ? "#b42318" : "#d97706");
 
   const section = (lang: "ar" | "en") => {
     const t = dict[lang];
@@ -20,7 +20,7 @@ export function renderAlertsEmail(args: { workspaceId: string; workspaceName: st
       const platform = SCOPE_LABELS[i.platform]?.[lang] ?? i.platform;
       return {
         head: `${i.client_name} · ${platform}`, account: i.account_name ?? i.external_id,
-        title: alertTitle(i.kind, t), line: alertLine(i, lang, t), color: tone[i.kind],
+        title: alertTitle(i.kind, t), line: alertLine(i, lang, t), color: tone(i.kind),
         link: `${base}/w/${i.workspace_id}/c/${i.client_id}#alerts`,
       };
     });

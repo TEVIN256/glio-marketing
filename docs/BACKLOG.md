@@ -20,8 +20,8 @@ When an item is built, move its outcome to `DECISIONS.md` (ADR) and `RUNBOOK.md`
   report and approval emails (a per-recipient setting, since emails have no cookie). The owner doesn't want Hijri
   month picks or scheduling by Hijri month (2026-12-09).
 
-- **Daily alerts (built 2026-12-09, ADR-063).** Next if useful: per-client thresholds; alerts for store sales
-  (Zid sync failing, orders stopped); return on ad spend below break-even for several days.
+- **Daily alerts (built 2026-12-09, ADR-063; store alerts ADR-064).** Next if useful: per-client thresholds; a sharp
+  drop in store orders that isn't zero; return on ad spend below break-even for several days.
 
 - **Onboarding (built 2026-12-05, ADR-049; Excel handover 2026-12-07, ADR-057).** Next if useful: checks for
   GA4 property settings and Merchant Center feed via their APIs (needs extra Google scopes).

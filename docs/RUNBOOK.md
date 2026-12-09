@@ -102,6 +102,7 @@ Open http://localhost:3000. `/` is the public company website (with `/privacy` a
 - Each person turns the email on/off per workspace under Your account → Emails (`notification_settings.alerts_email`; no row = on). The same section has the approvals email switch.
 - Logs: `daily_job` (`alerts`, `alertsNotified`), `alerts_notified` / `alerts_notify_failed`; audit `alerts.notified`.
 - To see a day's alerts: `select kind, date, details, notified_at from client_alerts where client_id = '<id>' order by date desc;` (service role / SQL editor).
+- Stores (ADR-064): the store job (`/api/cron/stores`, 08:30 Riyadh) checks each connected Zid store for yesterday after syncing: store sales not refreshing (needs reconnecting, last refresh failed, or nothing successful for 36 hours; not in the first 36 hours after connecting) and orders stopped (orders on every one of the 7 days before, at least 35 in all, none yesterday). It emails new store alerts right away. Logs: `daily_store_job` (`alerts`, `alertsNotified`). Store rows have `store_connection_id` set and `ad_account_id` empty.
 
 ## GLIO suggestions (rules v1)
 
@@ -580,6 +581,19 @@ select
                                                      and column_name = 'alerts_email')                             as column_ok, -- expect true
   (select count(*) from pg_policies where schemaname = 'public' and tablename = 'client_alerts')                    as alert_policies, -- expect 2
   (select count(*) from pg_policies where schemaname = 'public')                                                    as policies;  -- expect 97
+```
+
+### Diagnostic for 20261210000001_store_alerts
+
+```sql
+select
+  exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'client_alerts'
+                                                     and column_name = 'store_connection_id')                     as column_ok,    -- expect true
+  (select is_nullable from information_schema.columns where table_schema = 'public' and table_name = 'client_alerts'
+                                                      and column_name = 'ad_account_id')                          as ad_optional,  -- expect YES
+  (select count(*) from pg_constraint where conrelid = 'public.client_alerts'::regclass
+     and conname in ('client_alerts_store_fkey', 'client_alerts_store_kind_date_key', 'client_alerts_kind_check'))  as constraints,  -- expect 3
+  (select count(*) from pg_policies where schemaname = 'public')                                                  as policies;     -- expect 97
 ```
 
 ## Migration log

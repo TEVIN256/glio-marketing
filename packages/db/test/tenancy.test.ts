@@ -139,6 +139,10 @@ beforeAll(async () => {
                                         cancelled_orders, refunded_orders, refunded_minor, partially_refunded_orders, net_sales_minor, raw_payload_id)
          values ($1, $2, $3, 'zid', '2026-01-01', 'SAR', 2, 20000, 0, 0, 0, 0, 20000, $4)`,
         [a.workspace_id, a.client_id, store.id, sp.id]);
+      await q( // a store alert too (ADR-064): same RLS as ad-account alerts
+        `insert into client_alerts (workspace_id, client_id, store_connection_id, kind, date, details)
+         values ($1, $2, $3, 'orders_stopped', '2026-01-02', '{"prior_orders": 70}')`,
+        [a.workspace_id, a.client_id, store.id]);
     }
   });
 });
@@ -518,6 +522,8 @@ describe("store sales (Zid)", () => {
         const [n] = await q(`select count(*)::int as n from ${t} where connection_id = $1`, [c!.id]);
         expect({ t, n: n!.n }).toEqual({ t, n: 0 });
       }
+      const [al] = await q("select count(*)::int as n from client_alerts where store_connection_id = $1", [c!.id]);
+      expect(al!.n).toBe(0);
     });
   });
 });
@@ -666,10 +672,12 @@ describe("workspaces that require two-step sign-in (migration 0028, ADR-059)", (
   });
 });
 
-describe("daily alerts (0029, ADR-063)", () => {
+describe("daily alerts (0029, ADR-063; stores 0030, ADR-064)", () => {
   it("the team reads its own workspace's alerts; nobody but the server writes them", async () => {
     await db.as(user(alice), async (q) => {
-      expect((await q("select client_id from client_alerts")).map((r) => r.client_id).sort()).toEqual([clientA1, clientA2].sort());
+      expect((await q("select client_id from client_alerts where ad_account_id is not null")).map((r) => r.client_id).sort()).toEqual([clientA1, clientA2].sort());
+      // A2's store was disconnected above, which deleted its alert.
+      expect((await q("select client_id from client_alerts where store_connection_id is not null")).map((r) => r.client_id)).toEqual([clientA1]);
     });
     for (const sql of [
       "insert into client_alerts (workspace_id, client_id, ad_account_id, kind, date) select workspace_id, client_id, ad_account_id, 'spend_spike', '2026-01-03' from client_alerts limit 1",

@@ -79,3 +79,25 @@ describe("alert emails", () => {
     expect(again).toMatchObject({ items: 1, sent: 1 });
   });
 });
+
+describe("store alert emails (ADR-064)", () => {
+  it("name the store like an account, in the same email", async () => {
+    await db.as({ kind: "service" }, async (q) => {
+      const [st] = await q(
+        `insert into store_connections (workspace_id, client_id, platform, external_store_id, name, currency)
+         values ($1, $2, 'zid', 'an-store', 'Test Store AN', 'SAR') returning id`, [ws, client]);
+      await q(
+        `insert into client_alerts (workspace_id, client_id, store_connection_id, kind, date, details)
+         values ($1, $2, $3, 'orders_stopped', $4, '{"prior_orders": 70}')`, [ws, client, st!.id, "2026-12-08"]);
+    });
+    await alert("sync_failing", "2026-12-08");
+    rendered = [];
+    const [r] = await notifyClientAlerts(deps(new FakeMailer()), { today: TODAY });
+    expect(r).toMatchObject({ items: 2, sent: 1 });
+    const items = rendered[0]!;
+    expect(items.map((i) => [i.kind, i.platform, i.account_name, i.external_id, i.ad_account_id === null, i.store_connection_id === null])).toEqual([
+      ["orders_stopped", "zid", "Test Store AN", "an-store", true, false],
+      ["sync_failing", "tiktok", "Test Account AN", "an-1", false, true],
+    ]);
+  });
+});

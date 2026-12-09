@@ -118,6 +118,30 @@ describe("detectAlerts (ADR-063)", () => {
     await detectAlerts(exec, { day: next });
     expect(await exec.query("select id from client_alerts where id = $1", [failing.id])).toEqual([]);
   });
+
+  it("a check missed for a day or two doesn't make a continuing alert look new", async () => {
+    // The alert on DAY is the latest one left (the next day's row was deleted above): DAY+3 is still continuing.
+    const later = addDays(DAY, 3);
+    const acct = (await exec.query("select id from ad_accounts where external_id = 'al-failing'"))[0]!.id;
+    await run(acct, addDays(later, -6), later, "failed", "TIKTOK_UNAUTHORIZED", "2026-12-12T05:00:00Z");
+    const created = await detectAlerts(exec, { day: later });
+    const failing = created.find((a) => a.ad_account_id === acct)!;
+    expect(failing.details.since).toBe(DAY);
+    const [row] = await exec.query("select notified_at from client_alerts where id = $1", [failing.id]);
+    expect(row!.notified_at).not.toBeNull();
+  });
+
+  it("spend of an account whose day hasn't ended in its own time zone isn't judged yet", async () => {
+    const acct = (await exec.query(
+      `insert into ad_accounts (workspace_id, client_id, platform, external_id, name, currency, status, timezone)
+       values ($1, $2, 'tiktok', 'al-la', 'Test Account al-la', 'SAR', 'active', 'America/Los_Angeles') returning id`, [ws, client]))[0]!.id as string;
+    await spendRows(acct, [...Array(7).fill(SAR(100)), SAR(450)]);
+    // 05:00 UTC on DAY+1 is still DAY evening in Los Angeles: the day's spend may grow.
+    const early = await detectAlerts(exec, { day: DAY, now: new Date(`${addDays(DAY, 1)}T05:00:00Z`) });
+    expect(early.filter((a) => a.ad_account_id === acct)).toEqual([]);
+    const late = await detectAlerts(exec, { day: DAY, now: new Date(`${addDays(DAY, 1)}T09:00:00Z`) });
+    expect(late.filter((a) => a.ad_account_id === acct).map((a) => a.kind)).toEqual(["spend_spike"]);
+  });
 });
 
 /** Store alerts (ADR-064). Each store has its own synthetic client (one Zid store per client). */

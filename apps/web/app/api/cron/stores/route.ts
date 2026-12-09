@@ -9,11 +9,12 @@ import { serverDb } from "@/lib/server-db";
 import { syncClientStore } from "@/lib/store";
 
 export const maxDuration = 60;
+const SYNC_BUDGET_MS = 40_000;
 
 /**
  * Daily store-sales job (vercel.json, 05:30 UTC = 08:30 Riyadh), separate from the main daily job
  * because a busy store needs ~1 Zid request per 100 orders per day (WAKE UP: ~3 a day, ~2 s each).
- * For each connected Zid store, within a shared ~50 s budget: days of the last 30 with no figures
+ * For each connected Zid store, within a shared ~40 s budget: days of the last 30 with no figures
  * first, then the others newest first (later cancellations and refunds). Then the store alerts for
  * yesterday (ADR-064) and their email (ad-account alerts were emailed by the daily job at 05:00).
  * Only Vercel Cron may call it.
@@ -29,7 +30,9 @@ export async function GET(request: NextRequest) {
   const rows = await db.query("select workspace_id, client_id from public.store_connections where platform = 'zid' and status = 'active' order by last_synced_at nulls first");
   const stores: Array<{ client: string; ok: boolean; days?: number; remaining?: number; code?: string }> = [];
   for (let i = 0; i < rows.length; i++) {
-    const left = 50_000 - (Date.now() - startedAt);
+    // 40 s for syncing (a day in progress can run a few seconds over), leaving time for the alerts and their email
+    // within maxDuration: if Vercel stopped the request, no store alert would be recorded that day.
+    const left = SYNC_BUDGET_MS - (Date.now() - startedAt);
     if (left < 3_000) {
       stores.push({ client: rows[i]!.client_id, ok: false, code: "NO_TIME_LEFT" });
       continue;

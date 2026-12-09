@@ -1,3 +1,4 @@
+import { addDays, todayIn } from "@glio/core";
 import { formatMoney, roundRatio, trimDecimal } from "@glio/reports";
 import { hintFor } from "./errors";
 import type { Dict } from "./i18n";
@@ -95,6 +96,28 @@ export function latestAlerts<T extends AlertLike & { ad_account_id: string | nul
     if (!cur || r.date > cur.date) best.set(k, r);
   }
   return [...best.values()].sort((a, b) => ALERT_KINDS.indexOf(a.kind) - ALERT_KINDS.indexOf(b.kind) || (a.date < b.date ? 1 : -1));
+}
+
+/**
+ * The day the most recent daily check looked at: the checks run at 08:00 (ads) and 08:30 (stores) Riyadh time
+ * and each look at yesterday, so from 09:00 it is yesterday, before that the day before.
+ */
+export function latestCheckDay(now: Date = new Date()): string {
+  const today = todayIn("Asia/Riyadh", now);
+  const riyadhHour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Riyadh", hour: "2-digit", hourCycle: "h23" }).format(now));
+  return addDays(today, riyadhHour >= 9 ? -1 : -2);
+}
+
+/**
+ * Alerts that are still true: raised by the most recent check (an alert that cleared isn't raised again, so an
+ * older row means it was resolved), newest per account and kind, without kinds the client switched off.
+ */
+export function currentAlerts<T extends AlertLike & { ad_account_id: string | null; store_connection_id?: string | null }>(
+  rows: T[], opts: { now?: Date; disabledKinds?: (clientId: string | undefined) => readonly string[] } = {},
+): T[] {
+  const from = latestCheckDay(opts.now);
+  return latestAlerts(rows.filter((r) => r.date >= from
+    && !(opts.disabledKinds?.((r as { client_id?: string }).client_id) ?? []).includes(r.kind)));
 }
 
 /** A client's alert settings as stored (ADR-067); no row = these defaults. */

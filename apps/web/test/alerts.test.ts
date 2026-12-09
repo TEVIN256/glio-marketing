@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AlertItem } from "@glio/reports";
-import { DEFAULT_ALERT_SETTINGS_ROW, alertLine, alertTitle, latestAlerts, parseAlertSettingsForm, parseSpikeMultiple, spikeMultipleText } from "@/lib/alerts";
+import { DEFAULT_ALERT_SETTINGS_ROW, alertLine, alertTitle, currentAlerts, latestAlerts, latestCheckDay, parseAlertSettingsForm, parseSpikeMultiple, spikeMultipleText } from "@/lib/alerts";
 import { renderAlertsEmail } from "@/lib/alerts-email";
 import { dict } from "@/lib/i18n";
 
@@ -124,5 +124,28 @@ describe("alert settings form (ADR-067)", () => {
     expect(parseSpikeMultiple("10")).toBe(1000);
     expect(spikeMultipleText(250)).toBe("2.5");
     expect(spikeMultipleText(300)).toBe("3");
+  });
+});
+
+describe("current alerts (review fix)", () => {
+  // 2026-12-09 10:00 Riyadh: the latest checks looked at 2026-12-08.
+  const now = new Date("2026-12-09T07:00:00Z");
+  const row = (acct: string, kind: string, date: string, client_id = "c1") =>
+    ({ ad_account_id: acct, store_connection_id: null, kind, date, details: {}, client_id }) as unknown as Parameters<typeof latestAlerts>[0][number] & { client_id: string };
+
+  it("the latest check day is yesterday from 09:00 Riyadh, the day before until then", () => {
+    expect(latestCheckDay(now)).toBe("2026-12-08");
+    expect(latestCheckDay(new Date("2026-12-09T05:30:00Z"))).toBe("2026-12-07"); // 08:30 Riyadh
+    expect(latestCheckDay(new Date("2026-12-08T21:30:00Z"))).toBe("2026-12-07"); // 00:30 on the 9th in Riyadh
+  });
+
+  it("drops alerts the latest check didn't raise again, and kinds the client switched off", () => {
+    const rows = [
+      row("a", "spend_spike", "2026-12-07"), // resolved: not raised on the 8th
+      row("b", "sync_failing", "2026-12-07"), row("b", "sync_failing", "2026-12-08"), // continuing
+      row("c", "delivery_stopped", "2026-12-08", "c2"), // switched off for c2
+    ];
+    const out = currentAlerts(rows, { now, disabledKinds: (c) => (c === "c2" ? ["delivery_stopped"] : []) });
+    expect(out.map((r) => [r.ad_account_id, r.date])).toEqual([["b", "2026-12-08"]]);
   });
 });

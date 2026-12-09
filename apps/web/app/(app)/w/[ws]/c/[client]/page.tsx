@@ -11,7 +11,7 @@ import { summarize as summarizeOnboarding } from "@/lib/onboarding";
 import { DateRange } from "@/components/app/DateRange";
 import { CompareBar } from "@/components/app/CompareBar";
 import { parseCompare } from "@/lib/seasons";
-import { ALERT_KINDS, type AlertLike, type AlertSettingsRow, DEFAULT_ALERT_SETTINGS_ROW, alertLine, alertTitle, latestAlerts, spikeMultipleText } from "@/lib/alerts";
+import { ALERT_KINDS, type AlertLike, type AlertSettingsRow, DEFAULT_ALERT_SETTINGS_ROW, alertLine, alertTitle, currentAlerts, spikeMultipleText } from "@/lib/alerts";
 import { Kpi } from "@/components/app/Kpi";
 import { PageHeader } from "@/components/app/PageHeader";
 import { TrendChart } from "@/components/app/TrendChart";
@@ -114,12 +114,11 @@ export default async function ClientDashboard({
     ])
     : [{ data: null }, { data: null }];
   const onbSum = summarizeOnboarding((onbItems ?? []) as Parameters<typeof summarizeOnboarding>[0]);
-  // Daily alerts (ADR-063) from the last few days, newest per account and kind; RLS returns nothing to client viewers.
+  // Daily alerts (ADR-063) from the last few days; RLS returns nothing to client viewers.
   const { data: alertRows } = access.canGenerate
     ? await supabase.from("client_alerts").select("id, ad_account_id, store_connection_id, kind, date, details").eq("client_id", client)
       .gte("date", addDays(today, -3)).order("date", { ascending: false })
     : { data: null };
-  const alerts = latestAlerts((alertRows ?? []) as Array<AlertLike & { id: string; ad_account_id: string | null; store_connection_id: string | null }>);
   // This client's alert settings (ADR-067); RLS returns nothing to client viewers.
   const { data: alertSettingsRow } = access.canGenerate
     ? await supabase.from("client_alert_settings")
@@ -127,6 +126,9 @@ export default async function ClientDashboard({
       .eq("client_id", client).maybeSingle()
     : { data: null };
   const alertSet = (alertSettingsRow as AlertSettingsRow | null) ?? DEFAULT_ALERT_SETTINGS_ROW;
+  // Only what the latest check still found (a resolved alert isn't raised again), minus kinds switched off since.
+  const alerts = currentAlerts((alertRows ?? []) as Array<AlertLike & { id: string; ad_account_id: string | null; store_connection_id: string | null }>,
+    { disabledKinds: () => alertSet.disabled_kinds });
 
   const adAccounts = (tiktokRows ?? []).filter((a) => a.external_id !== DEMO_EXTERNAL_ID);
   const tiktokAccounts = adAccounts.filter((a) => a.platform === "tiktok");

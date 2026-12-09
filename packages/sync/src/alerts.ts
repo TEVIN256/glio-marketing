@@ -1,5 +1,5 @@
 import { DEMO_EXTERNAL_ID } from "@glio/connectors";
-import { addDays, minorUnitDigits } from "@glio/core";
+import { addDays, minorUnitDigits, todayIn } from "@glio/core";
 import type { SqlExecutor } from "./sql.ts";
 
 /**
@@ -77,6 +77,8 @@ export interface NewAlert {
   details: AlertDetails;
 }
 
+/** An alert raised within this many days before is "continuing" (not emailed again). */
+export const CONTINUING_LOOKBACK_DAYS = 3;
 /** Days before an alert row is deleted. */
 export const ALERT_RETENTION_DAYS = 90;
 /** Minimum days with spend in the 7 before, for the spend rules to have a usual level to compare with. */
@@ -139,7 +141,16 @@ export async function loadAlertSettings(db: SqlExecutor, clientIds: string[]): P
 /** Who an alert is about: an ad account or a store. */
 interface Target { workspace_id: string; client_id: string; ad_account_id: string | null; store_connection_id: string | null }
 interface Candidate { target: Target; kind: AlertKind; details: AlertDetails }
-interface Account { id: string; workspace_id: string; client_id: string; currency: string | null; platform: string }
+interface Account { id: string; workspace_id: string; client_id: string; currency: string | null; platform: string; timezone: string | null }
+
+/** Whether `day` has ended in the account's time zone (platforms date their figures in it). Unknown zone = Riyadh. */
+function dayEndedIn(timeZone: string | null, day: string, now: Date): boolean {
+  try {
+    return todayIn(timeZone ?? "Asia/Riyadh", now) > day;
+  } catch {
+    return todayIn("Asia/Riyadh", now) > day; // not a valid IANA zone
+  }
+}
 
 /** What the rules decide for one account's 8 days of spend (the 7 before `day`, then `day`). Pure; exported for tests. */
 export function spendRules(
@@ -204,11 +215,12 @@ export function orderRules(
   return [];
 }
 
-export async function detectAlerts(db: SqlExecutor, args: { day: string }): Promise<NewAlert[]> {
+export async function detectAlerts(db: SqlExecutor, args: { day: string; now?: Date }): Promise<NewAlert[]> {
   const { day } = args;
+  const now = args.now ?? new Date();
   const first = addDays(day, -7);
   const accounts = (await db.query(
-    `select id, workspace_id, client_id, currency, platform from public.ad_accounts
+    `select id, workspace_id, client_id, currency, platform, timezone from public.ad_accounts
      where status = 'active' and external_id <> $1 order by id`,
     [DEMO_EXTERNAL_ID],
   )) as Account[];
@@ -266,6 +278,8 @@ export async function detectAlerts(db: SqlExecutor, args: { day: string }): Prom
       continue; // the day's data may be incomplete: no spend rules
     }
     if (!covered.has(a.id)) continue;
+    // An account in a time zone west of Riyadh may still be in `day` at check time: its figures aren't final.
+    if (!dayEndedIn(a.timezone, day, now)) continue;
     const rows = spend.filter((r) => r.ad_account_id === a.id);
     if (rows.some((r) => r.currencies > 1)) continue;
     const currency = (rows[0]?.currency as string | undefined)?.trim() ?? a.currency;
@@ -390,11 +404,14 @@ async function record(db: SqlExecutor, day: string, all: Candidate[], settings: 
   for (const c of candidates) {
     const t = c.target;
     const store = t.store_connection_id !== null;
-    // The same alert yesterday: this is a continuing one (keep its first day, don't email again).
+    // The same alert in the last few days: this is a continuing one (keep its first day, don't email again).
+    // Looking back CONTINUING_LOOKBACK_DAYS, not just yesterday, so a missed check (cron outage, timeout) doesn't
+    // make it look new and email it again.
     const [before] = await db.query(
       `select date::text as date, details from public.client_alerts
-       where ${store ? "store_connection_id" : "ad_account_id"} = $1 and kind = $2 and date = $3::date`,
-      [store ? t.store_connection_id : t.ad_account_id, c.kind, addDays(day, -1)],
+       where ${store ? "store_connection_id" : "ad_account_id"} = $1 and kind = $2 and date between $3::date and $4::date
+       order by date desc limit 1`,
+      [store ? t.store_connection_id : t.ad_account_id, c.kind, addDays(day, -CONTINUING_LOOKBACK_DAYS), addDays(day, -1)],
     );
     const details: AlertDetails = before ? { ...c.details, since: (before.details?.since as string | undefined) ?? before.date } : c.details;
     const [row] = await db.query(

@@ -53,6 +53,9 @@ describe("alert wording", () => {
     const voided = item({ ...store, kind: "orders_stopped", details: { prior_orders: 140, prior_days: 7, orders: 0, cancelled_orders: 12 } });
     expect(alertLine(voided, "en", dict.en)).toMatch(/12 orders were cancelled that day: check the store's payments\.$/);
     expect(alertTitle("orders_stopped", dict.en)).toBe("Orders stopped");
+    const dropped = item({ ...store, kind: "orders_dropped", details: { prior_orders: 140, prior_days: 7, orders: 5, cancelled_orders: 0 } });
+    expect(alertLine(dropped, "en", dict.en)).toBe("Only 5 orders on 2026-12-08, against a daily average of 20.0 over the 7 days before (140 orders, with orders every day).");
+    expect(alertLine(dropped, "ar", dict.ar)).toBe("5 طلب فقط في 2026-12-08، مقابل متوسط 20.0 طلب يوميًا في الأيام السبعة السابقة (140 طلب، مع طلبات في كل يوم منها).");
     const email = renderAlertsEmail({ workspaceId: "ws", workspaceName: "Test Agency A", items: [stopped], appUrl: "https://app.example.test", contactEmail: "info@example.test" });
     expect(email.text).toContain("- Test Client A1 · Zid: Test Store A1");
     expect(email.text).toContain("- Test Client A1 · زد: Test Store A1");
@@ -99,7 +102,7 @@ describe("alerts email", () => {
 describe("alert settings form (ADR-067)", () => {
   const form = (v: Record<string, string>) => (name: string) => v[name] ?? null;
   const base = { spike_multiple: "2", spike_min_major: "100", break_even_days: "3", break_even_min_spend_major: "300", orders_min_prior: "35" };
-  const allOn = Object.fromEntries(["sync_failing", "store_sync_failing", "orders_stopped", "delivery_stopped", "store_below_break_even", "below_break_even", "spend_spike"].map((k) => [`on_${k}`, "on"]));
+  const allOn = Object.fromEntries(["sync_failing", "store_sync_failing", "orders_stopped", "orders_dropped", "delivery_stopped", "store_below_break_even", "below_break_even", "spend_spike"].map((k) => [`on_${k}`, "on"]));
 
   it("parses the defaults back to the defaults, and unchecked kinds as switched off", () => {
     expect(parseAlertSettingsForm(form({ ...base, ...allOn }))).toEqual(DEFAULT_ALERT_SETTINGS_ROW);

@@ -28,6 +28,8 @@ import type { SqlExecutor } from "./sql.ts";
  *                        successful for over STORE_STALE_HOURS.
  *  - orders_stopped      orders on every one of the 7 days before (at least MIN_PRIOR_ORDERS in all), and none
  *                        on the day. Needs a stored row for all 8 days (a day with no orders has a row with 0).
+ *  - orders_dropped      (ADR-068) orders on every one of the 7 days before (at least DROP_MIN_PRIOR_ORDERS in all),
+ *                        and on the day some, but at most DROP_MAX_PCT% of the daily average over those 7 days.
  *  - store_below_break_even  (ADR-066) the client has a gross margin, and over the 3 days ending on the day overall
  *                        ROAS (store net sales / ad spend on all channels, as on the client page, ADR-055) was below
  *                        break-even on each day and in total, with at least BREAK_EVEN_MIN_SPEND_MAJOR spent. Needs
@@ -35,7 +37,7 @@ import type { SqlExecutor } from "./sql.ts";
  */
 
 export type AdAlertKind = "sync_failing" | "delivery_stopped" | "spend_spike" | "below_break_even";
-export type StoreAlertKind = "store_sync_failing" | "orders_stopped" | "store_below_break_even";
+export type StoreAlertKind = "store_sync_failing" | "orders_stopped" | "orders_dropped" | "store_below_break_even";
 export type AlertKind = AdAlertKind | StoreAlertKind;
 
 export interface AlertDetails {
@@ -91,6 +93,11 @@ export const BREAK_EVEN_MIN_SPEND_MAJOR = 300n;
 export const STORE_STALE_HOURS = 36;
 /** orders_stopped needs at least this many orders over the 7 days before (5 a day on average)... */
 export const MIN_PRIOR_ORDERS = 35;
+
+/** orders_dropped: the day had at most this % of the 7-day daily average (but some orders)... */
+export const DROP_MAX_PCT = 25;
+/** ...after at least this many orders over the 7 days (10 a day on average; fewer is too noisy to judge a drop). */
+export const DROP_MIN_PRIOR_ORDERS = 70;
 
 /** A client's alert settings (ADR-067, `client_alert_settings`; no row = these defaults). */
 export interface AlertSettings {
@@ -185,12 +192,16 @@ export function breakEvenRule(
 /** orders_stopped for one store's 8 days (the 7 before `day`, then `day`); null = no stored row. Pure; exported for tests. */
 export function orderRules(
   prior: Array<number | null>, day: { orders: number; cancelled: number } | null, minPrior: number = MIN_PRIOR_ORDERS,
-): Array<{ kind: "orders_stopped"; details: AlertDetails }> {
+): Array<{ kind: "orders_stopped" | "orders_dropped"; details: AlertDetails }> {
   if (prior.length !== 7 || prior.some((v) => v === null) || !day) return [];
   const known = prior as number[];
   const total = known.reduce((a, b) => a + b, 0);
-  if (known.some((v) => v === 0) || total < minPrior || day.orders !== 0) return [];
-  return [{ kind: "orders_stopped", details: { prior_orders: total, prior_days: 7, orders: 0, cancelled_orders: day.cancelled } }];
+  if (known.some((v) => v === 0)) return [];
+  const details = { prior_orders: total, prior_days: 7, orders: day.orders, cancelled_orders: day.cancelled };
+  if (day.orders === 0) return total >= minPrior ? [{ kind: "orders_stopped", details }] : [];
+  // day <= p% x (total / 7)  <=>  day x 700 <= p x total (exact)
+  if (total >= DROP_MIN_PRIOR_ORDERS && day.orders * 700 <= DROP_MAX_PCT * total) return [{ kind: "orders_dropped", details }];
+  return [];
 }
 
 export async function detectAlerts(db: SqlExecutor, args: { day: string }): Promise<NewAlert[]> {

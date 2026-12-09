@@ -158,7 +158,7 @@ describe("store alert rules (ADR-064)", () => {
       prior_orders: 35, prior_days: 7, orders: 0, cancelled_orders: 4 } }]);
     expect(orderRules([10, 6, 5, 5, 4, 3, 1], { orders: 0, cancelled: 0 })).toEqual([]); // 34: too few to be sure
     expect(orderRules([20, 20, 0, 20, 20, 20, 20], { orders: 0, cancelled: 0 })).toEqual([]); // a day without orders before
-    expect(orderRules(Array(7).fill(10) as number[], { orders: 1, cancelled: 0 })).toEqual([]);
+    expect(orderRules(Array(7).fill(10) as number[], { orders: 1, cancelled: 0 }).map((a) => a.kind)).toEqual(["orders_dropped"]); // not stopped: dropped (ADR-068)
     expect(orderRules([10, 10, null, 10, 10, 10, 10], { orders: 0, cancelled: 0 })).toEqual([]); // a day not stored
     expect(orderRules(Array(7).fill(10) as number[], null)).toEqual([]);
   });
@@ -345,5 +345,17 @@ describe("per-client alert settings (ADR-067)", () => {
     const after = await detectStoreAlerts(exec, { day: addDays(day, 1) });
     expect(after.some((a) => a.store_connection_id === st!.id)).toBe(false);
     expect(after.some((a) => a.kind === "store_sync_failing")).toBe(true); // ST5-like stores of other clients still alert
+  });
+});
+
+describe("orders dropped (ADR-068)", () => {
+  it("some orders, but at most a quarter of the daily average, after at least 70 with orders every day", () => {
+    const week = Array(7).fill(20) as number[]; // 140, average 20
+    expect(orderRules(week, { orders: 5, cancelled: 2 })).toEqual([{ kind: "orders_dropped", details: {
+      prior_orders: 140, prior_days: 7, orders: 5, cancelled_orders: 2 } }]); // exactly 25%
+    expect(orderRules(week, { orders: 6, cancelled: 0 })).toEqual([]); // 30%
+    expect(orderRules(week, { orders: 0, cancelled: 0 }).map((a) => a.kind)).toEqual(["orders_stopped"]);
+    expect(orderRules(Array(7).fill(9) as number[], { orders: 1, cancelled: 0 })).toEqual([]); // 63 < 70: too few to judge
+    expect(orderRules([20, 20, 20, 0, 20, 20, 40], { orders: 1, cancelled: 0 })).toEqual([]); // a day without orders before
   });
 });

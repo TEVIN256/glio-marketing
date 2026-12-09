@@ -103,6 +103,7 @@ Open http://localhost:3000. `/` is the public company website (with `/privacy` a
 - Logs: `daily_job` (`alerts`, `alertsNotified`), `alerts_notified` / `alerts_notify_failed`; audit `alerts.notified`.
 - To see a day's alerts: `select kind, date, details, notified_at from client_alerts where client_id = '<id>' order by date desc;` (service role / SQL editor).
 - Below break-even (ADR-065): for clients with a gross margin, an ad account whose ROAS (purchase value from the client's chosen sources, as in reports) was below break-even (100 / margin%) on each of the last 3 days and in total, with at least 300 spent in its currency.
+- Orders dropped sharply (ADR-068, store job): orders on every one of the 7 days before (at least 70 in all), and yesterday some but at most a quarter of the daily average.
 - Overall ROAS below break-even (ADR-066, store job): for clients with a gross margin and a connected store, store net sales ÷ ad spend on all channels (as on the client page) below break-even on each of the last 3 days and in total, with at least 300 spent in the store's currency.
 - Per client (ADR-067): client page → "Daily alerts for this client" (owners/managers) switches each alert type on/off and sets the spend-jump multiple and minimum, the break-even days (2-7) and minimum spend, and the orders-stopped minimum. No settings row = the defaults above. Changes apply from the next check; audit `alert_settings.updated`.
 - Stores (ADR-064): the store job (`/api/cron/stores`, 08:30 Riyadh) checks each connected Zid store for yesterday after syncing: store sales not refreshing (needs reconnecting, last refresh failed, or nothing successful for 36 hours; not in the first 36 hours after connecting) and orders stopped (orders on every one of the 7 days before, at least 35 in all, none yesterday). It emails new store alerts right away. Logs: `daily_store_job` (`alerts`, `alertsNotified`). Store rows have `store_connection_id` set and `ad_account_id` empty.
@@ -625,6 +626,17 @@ select
   (select count(*) from pg_policies where schemaname = 'public' and tablename = 'client_alert_settings')                    as setting_policies, -- expect 5
   (select relrowsecurity from pg_class where oid = 'public.client_alert_settings'::regclass)                                as rls_on,    -- expect true
   (select count(*) from pg_policies where schemaname = 'public')                                                            as policies;  -- expect 102
+```
+
+### Diagnostic for 20261210000005_orders_dropped
+
+```sql
+select
+  (select pg_get_constraintdef(oid) like '%orders_dropped%' from pg_constraint
+    where conrelid = 'public.client_alerts'::regclass and conname = 'client_alerts_kind_check')                         as alerts_ok,   -- expect true
+  (select pg_get_constraintdef(oid) like '%orders_dropped%' from pg_constraint
+    where conrelid = 'public.client_alert_settings'::regclass and conname = 'client_alert_settings_disabled_kinds_check') as settings_ok, -- expect true
+  (select count(*) from pg_policies where schemaname = 'public')                                                       as policies;    -- expect 102
 ```
 
 ## Migration log

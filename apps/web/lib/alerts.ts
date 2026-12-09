@@ -9,11 +9,11 @@ import { riyadhDateTime } from "./sync-status";
  */
 
 export type AlertKind = "sync_failing" | "delivery_stopped" | "spend_spike" | "below_break_even" | "store_sync_failing" | "orders_stopped"
-  | "store_below_break_even";
+  | "orders_dropped" | "store_below_break_even";
 /** Display order: refreshes failing first (other figures may be incomplete), then stopped, then money lost, then spikes. */
-export const ALERT_KINDS: AlertKind[] = ["sync_failing", "store_sync_failing", "orders_stopped", "delivery_stopped", "store_below_break_even", "below_break_even", "spend_spike"];
+export const ALERT_KINDS: AlertKind[] = ["sync_failing", "store_sync_failing", "orders_stopped", "orders_dropped", "delivery_stopped", "store_below_break_even", "below_break_even", "spend_spike"];
 /** Kinds shown with the "problem" (red) colour; the rest are "look at this" (amber). */
-export const URGENT_ALERT_KINDS: AlertKind[] = ["sync_failing", "store_sync_failing", "orders_stopped"];
+export const URGENT_ALERT_KINDS: AlertKind[] = ["sync_failing", "store_sync_failing", "orders_stopped", "orders_dropped"];
 
 export interface AlertLike {
   kind: AlertKind;
@@ -25,7 +25,7 @@ export function alertTitle(kind: AlertKind, t: Dict): string {
   return {
     sync_failing: t.alertTitleSyncFailing, delivery_stopped: t.alertTitleStopped, spend_spike: t.alertTitleSpike,
     below_break_even: t.alertTitleBelowBreakEven, store_below_break_even: t.alertTitleStoreBelowBreakEven,
-    store_sync_failing: t.alertTitleStoreSyncFailing, orders_stopped: t.alertTitleOrdersStopped,
+    store_sync_failing: t.alertTitleStoreSyncFailing, orders_stopped: t.alertTitleOrdersStopped, orders_dropped: t.alertTitleOrdersDropped,
   }[kind];
 }
 
@@ -48,6 +48,13 @@ export function alertLine(a: AlertLike, lang: "ar" | "en", t: Dict, day: (d: str
     line = code ? fill(t.alertStoreSyncFailingLine, { code, when }) : fill(t.alertStoreStaleLine, { when });
     const hint = hintFor(code ?? (d.needs_reauth === true ? "ZID_UNAUTHORIZED" : null), lang);
     if (hint) line += ` ${hint}`;
+  } else if (a.kind === "orders_dropped") {
+    const prior = Number(d.prior_orders ?? 0);
+    line = fill(t.alertOrdersDroppedLine, {
+      day: day(a.date), orders: String(d.orders ?? ""), avg: prior > 0 ? roundRatio(BigInt(prior), 7n, 1) : "—", n: String(prior),
+    });
+    const cancelled = Number(d.cancelled_orders ?? 0);
+    if (cancelled > 0) line += ` ${fill(t.alertOrdersCancelled, { n: String(cancelled) })}`;
   } else if (a.kind === "orders_stopped") {
     line = fill(t.alertOrdersStoppedLine, { day: day(a.date), n: String(d.prior_orders ?? "") });
     const cancelled = Number(d.cancelled_orders ?? 0);

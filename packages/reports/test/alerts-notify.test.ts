@@ -146,8 +146,8 @@ describe("alerts on WhatsApp (ADR-071)", () => {
 
   it("go to people who turned them on, separately from email; a failed message is retried on WhatsApp only", async () => {
     await db.as(user(owner), (q) => q(
-      `insert into notification_settings (workspace_id, user_id, alerts_whatsapp, whatsapp_number) values ($1, $2, true, '+966500000002')
-       on conflict (workspace_id, user_id) do update set alerts_whatsapp = true, whatsapp_number = '+966500000002'`, [ws, owner]));
+      `insert into notification_settings (workspace_id, user_id, alerts_whatsapp, whatsapp_number) values ($1, $2, true, '+999000000002')
+       on conflict (workspace_id, user_id) do update set alerts_whatsapp = true, whatsapp_number = '+999000000002'`, [ws, owner]));
     const [row] = await alert("below_break_even", "2026-12-09");
     const mail = new FakeMailer();
     const [r] = await notifyClientAlerts(withWa(mail, new FakeWhatsApp(true)), { today: TODAY });
@@ -159,10 +159,24 @@ describe("alerts on WhatsApp (ADR-071)", () => {
     const [again] = await notifyClientAlerts(withWa(mail2, wa), { today: TODAY });
     expect(again).toMatchObject({ sent: 0, whatsappSent: 1 });
     expect(mail2.sent).toEqual([]); // the email isn't sent twice
-    expect(wa.sent).toEqual([{ to: "+966500000002", params: ["1 new", "Test Agency AN"] }]);
+    expect(wa.sent).toEqual([{ to: "+999000000002", params: ["1 new", "Test Agency AN"] }]);
     expect((await exec.query("select channel from client_alert_deliveries where alert_id = $1 order by channel", [row!.id])).map((d) => d.channel))
       .toEqual(["email", "whatsapp"]);
     expect(await notifyClientAlerts(withWa(new FakeMailer(), new FakeWhatsApp()), { today: TODAY })).toEqual([]);
+  });
+
+  it("one run at a time: a second run while the first holds the lock does nothing", async () => {
+    const [row] = await alert("spend_spike", "2026-12-08");
+    const mail = new FakeMailer();
+    const inner = await exec.transaction(async (q) => {
+      await q("select pg_advisory_xact_lock(hashtext('glio:notify-client-alerts'))");
+      return notifyClientAlerts(withWa(mail, new FakeWhatsApp()), { today: TODAY });
+    });
+    expect(inner).toEqual([]);
+    expect(mail.sent).toEqual([]);
+    const [r] = await notifyClientAlerts(withWa(new FakeMailer(), new FakeWhatsApp()), { today: TODAY });
+    expect(r).toMatchObject({ sent: 1, whatsappSent: 1 });
+    await exec.query("delete from client_alerts where id = $1", [row!.id]);
   });
 
   it("without WhatsApp configured, a WhatsApp setting doesn't hold the alert back", async () => {

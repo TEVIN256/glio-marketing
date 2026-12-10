@@ -152,6 +152,7 @@ describe("current alerts (review fix)", () => {
 
 describe("WhatsApp alerts (ADR-071)", () => {
   it("numbers are stored in international form; Saudi numbers must be mobiles", async () => {
+    // SYNTHETIC: the Saudi shapes need real-looking digits; these are never sent anywhere (no sender here).
     const { normalizeWhatsAppNumber } = await import("@/lib/whatsapp");
     expect(normalizeWhatsAppNumber("050 000 0004")).toBe("+966500000004");
     expect(normalizeWhatsAppNumber("500000004")).toBe("+966500000004");

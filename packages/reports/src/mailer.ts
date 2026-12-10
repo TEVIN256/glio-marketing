@@ -33,8 +33,11 @@ export class MailError extends Error {
 
 export type MailFetch = (
   url: string,
-  init: { method: string; headers: Record<string, string>; body: string },
+  init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal },
 ) => Promise<{ status: number; json(): Promise<unknown> }>;
+
+/** A send that takes longer is abandoned as a retryable network error (the cron jobs have 60 s in all). */
+export const MAIL_TIMEOUT_MS = 15_000;
 
 export const RESEND_EMAILS_URL = "https://api.resend.com/emails";
 
@@ -53,6 +56,7 @@ export class ResendMailer implements Mailer {
     try {
       res = await this.fetchImpl(RESEND_EMAILS_URL, {
         method: "POST",
+        signal: AbortSignal.timeout(MAIL_TIMEOUT_MS),
         headers,
         body: JSON.stringify({
           from: m.from, to: [m.to], subject: m.subject, html: m.html, text: m.text, reply_to: m.replyTo,

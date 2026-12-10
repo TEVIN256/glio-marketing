@@ -713,7 +713,7 @@ describe("daily alerts (0029, ADR-063; stores 0030, ADR-064)", () => {
       expect((await q("select alerts_email from notification_settings")).map((r) => r.alerts_email)).toEqual([false]);
     });
     // WhatsApp (0036, ADR-071): own number, international format, required while on; the test-message clock is the server's.
-    await db.as(user(alice), (q) => q("update notification_settings set alerts_whatsapp = true, whatsapp_number = '+966500000001' where user_id = $1", [alice]));
+    await db.as(user(alice), (q) => q("update notification_settings set alerts_whatsapp = true, whatsapp_number = '+999000000001' where user_id = $1", [alice]));
     await expect(db.as(user(alice), (q) => q("update notification_settings set whatsapp_number = '0500000001' where user_id = $1", [alice])))
       .rejects.toThrow(/check constraint/);
     await expect(db.as(user(alice), (q) => q("update notification_settings set whatsapp_number = null where user_id = $1", [alice])))
@@ -727,5 +727,16 @@ describe("daily alerts (0029, ADR-063; stores 0030, ADR-064)", () => {
        on conflict (workspace_id, user_id) do update set workspace_id = excluded.workspace_id, user_id = excluded.user_id,
          approvals_email = excluded.approvals_email, alerts_whatsapp = excluded.alerts_whatsapp, whatsapp_number = excluded.whatsapp_number`, [wsA, alice]));
     expect(await db.as(user(bob), (q) => q("select whatsapp_number from notification_settings where user_id = $1", [alice]))).toEqual([]);
+    // Leaving the owner/manager role clears the number there; leaving the workspace deletes the settings (0037, ADR-072).
+    const ws3 = (await db.as(user(alice), (q) => q("select public.create_workspace('Test Agency WA', 'agency') as id")))[0]!.id as string;
+    const frank = await db.createUser("frank@example.test");
+    await db.as(user(alice), (q) => q("insert into memberships (workspace_id, user_id, role) values ($1, $2, 'manager')", [ws3, frank]));
+    await db.as(user(frank), (q) => q(
+      "insert into notification_settings (workspace_id, user_id, alerts_whatsapp, whatsapp_number) values ($1, $2, true, '+999000000004')", [ws3, frank]));
+    await db.as(user(alice), (q) => q("update memberships set role = 'analyst' where workspace_id = $1 and user_id = $2", [ws3, frank]));
+    expect(await db.as(superuser, (q) => q("select alerts_whatsapp, whatsapp_number from notification_settings where workspace_id = $1 and user_id = $2", [ws3, frank])))
+      .toEqual([{ alerts_whatsapp: false, whatsapp_number: null }]);
+    await db.as(user(alice), (q) => q("delete from memberships where workspace_id = $1 and user_id = $2", [ws3, frank]));
+    expect(await db.as(superuser, (q) => q("select 1 from notification_settings where workspace_id = $1 and user_id = $2", [ws3, frank]))).toEqual([]);
   });
 });

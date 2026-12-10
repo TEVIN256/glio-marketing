@@ -250,6 +250,16 @@ export const ALERT_EMAIL_MAX_AGE_DAYS = 2;
  * telling.
  */
 export async function notifyClientAlerts(deps: AlertNotifyDeps, args: { today: string }): Promise<NotifyResult[]> {
+  // One run at a time (the 08:00 and 08:30 jobs can overlap): deliveries are read before sending, and WhatsApp has
+  // no idempotency key, so two runs could message the same person twice. The lock lives in its own transaction,
+  // which only holds it; the work runs on other connections and commits as it goes.
+  return deps.db.transaction(async (q) => {
+    const [lock] = await q("select pg_try_advisory_xact_lock(hashtext('glio:notify-client-alerts')) as ok");
+    return lock?.ok ? notifyClientAlertsNow(deps, args) : [];
+  });
+}
+
+async function notifyClientAlertsNow(deps: AlertNotifyDeps, args: { today: string }): Promise<NotifyResult[]> {
   const items = (await deps.db.query(
     `select al.id, al.workspace_id, al.client_id, c.name as client_name, al.ad_account_id, al.store_connection_id,
             coalesce(a.platform, st.platform) as platform, coalesce(a.name, st.name) as account_name,

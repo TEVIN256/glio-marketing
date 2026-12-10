@@ -8,7 +8,8 @@
  * Request (Meta docs, checked 2026-12-09): POST https://graph.facebook.com/{version}/{phone-number-id}/messages,
  * "Authorization: Bearer <token>", JSON { messaging_product: "whatsapp", recipient_type: "individual", to,
  * type: "template", template: { name, language: { code }, components: [{ type: "body", parameters: [{ type:
- * "text", text }] }] } }. Success: { messages: [{ id }] }. Errors: { error: { code, message, error_data } }; the
+ * "text", text }] }] } }. Success: { messages: [{ id, message_status }] } (accepted, held_for_quality_assessment
+ * or paused). Errors: { error: { code, message, error_data } }; the
  * codes handled are 190 (token expired), 131026 (not deliverable / not a WhatsApp number), 132000 / 132001 /
  * 132012 (template parameters / template missing or not approved), 130429 / 131056 (rate limits, retryable).
  */
@@ -33,8 +34,11 @@ export class WhatsAppError extends Error {
 
 export type WhatsAppFetch = (
   url: string,
-  init: { method: string; headers: Record<string, string>; body: string },
+  init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal },
 ) => Promise<{ status: number; json(): Promise<unknown> }>;
+
+/** A send that takes longer is abandoned (and retried at the next run): the cron jobs have 60 s in all. */
+export const WHATSAPP_TIMEOUT_MS = 10_000;
 
 /** Graph API version used unless WHATSAPP_GRAPH_VERSION says otherwise (v25.0 is supported until 2028-07-29). */
 export const WHATSAPP_DEFAULT_GRAPH_VERSION = "v25.0";
@@ -75,6 +79,7 @@ export class CloudWhatsAppSender implements WhatsAppSender {
     try {
       res = await this.fetchImpl(`https://graph.facebook.com/${version}/${this.cfg.phoneNumberId}/messages`, {
         method: "POST",
+        signal: AbortSignal.timeout(WHATSAPP_TIMEOUT_MS),
         headers: { Authorization: `Bearer ${this.cfg.accessToken}`, "Content-Type": "application/json" },
         body: JSON.stringify({
           messaging_product: "whatsapp", recipient_type: "individual", to: m.to, type: "template",
@@ -87,7 +92,8 @@ export class CloudWhatsAppSender implements WhatsAppSender {
     } catch {
       throw new WhatsAppError("Could not reach WhatsApp", "WHATSAPP_NETWORK", true);
     }
-    const body = (await res.json().catch(() => null)) as { messages?: Array<{ id?: unknown }>; error?: { code?: unknown } } | null;
+    const body = (await res.json().catch(() => null)) as
+      { messages?: Array<{ id?: unknown; message_status?: unknown }>; error?: { code?: unknown } } | null;
     if (res.status < 200 || res.status >= 300 || body?.error) {
       // Only the numeric code is kept: the message text could quote the number or the template.
       const code = typeof body?.error?.code === "number" ? body.error.code : null;
@@ -98,6 +104,8 @@ export class CloudWhatsAppSender implements WhatsAppSender {
     }
     const id = body?.messages?.[0]?.id;
     if (typeof id !== "string" || !id) throw new WhatsAppError("WhatsApp response had no message id", "WHATSAPP_BAD_RESPONSE", false);
+    // "accepted" or "held_for_quality_assessment" go out; "paused" (Meta paused the template) doesn't: retry later.
+    if (body?.messages?.[0]?.message_status === "paused") throw new WhatsAppError("WhatsApp paused the message", "WHATSAPP_PAUSED", true);
     return { id };
   }
 }

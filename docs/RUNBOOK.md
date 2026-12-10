@@ -101,7 +101,7 @@ Open http://localhost:3000. `/` is the public company website (with `/privacy` a
 - Shown on the client page ("Needs attention") and as a badge on the workspace's client tiles, to the GLIO team (not client viewers). Emailed once to owners and managers (Arabic then English); an alert that continues the next day is shown, not emailed again. Alerts older than 2 days are not emailed; rows are deleted after 90 days.
 - Each person turns the email on/off per workspace under Your account → Emails (`notification_settings.alerts_email`; no row = on). The same section has the approvals email switch.
 - Logs: `daily_job` (`alerts`, `alertsNotified`), `alerts_notified` / `alerts_notify_failed`; audit `alerts.notified`.
-- WhatsApp (ADR-071): off until `WHATSAPP_ACCESS_TOKEN` and `WHATSAPP_PHONE_NUMBER_ID` are set in Vercel (see "WhatsApp alerts setup"). Then each owner/manager turns it on under Your account → Emails, enters their number and can send a test message (one a minute). Logs: `alerts_notified` (`whatsappSent`, `whatsappFailed`, `errors`), `whatsapp_test_sent` / `whatsapp_test_failed`, `whatsapp_not_configured`.
+- WhatsApp (ADR-071): off until `WHATSAPP_ACCESS_TOKEN` and `WHATSAPP_PHONE_NUMBER_ID` are set in Vercel (see "WhatsApp alerts setup"). Then each owner/manager turns it on under Your account → Emails, enters their number and can send a test message (one a minute). Only one alert notifier runs at a time (advisory lock, ADR-072); requests time out after 10 s (WhatsApp) / 15 s (email) and are retried next run. Logs: `alerts_notified` (`whatsappSent`, `whatsappFailed`, `errors`), `whatsapp_test_sent` / `whatsapp_test_failed`, `whatsapp_not_configured`.
 - Who got each alert email: `client_alert_deliveries` (ADR-070). An alert stays unannounced (`notified_at` empty) until every owner/manager who wants the emails has it; each run (08:00 and 08:30 Riyadh) retries only the people still missing it, for up to 2 days.
 - To see a day's alerts: `select kind, date, details, notified_at from client_alerts where client_id = '<id>' order by date desc;` (service role / SQL editor).
 - Below break-even (ADR-065): for clients with a gross margin, an ad account whose ROAS (purchase value from the client's chosen sources, as in reports) was below break-even (100 / margin%) on each of the last 3 days and in total, with at least 300 spent in its currency.
@@ -661,6 +661,15 @@ select
      and column_name = 'channel')                                                                                   as channel_ok,   -- expect true
   has_column_privilege('authenticated', 'public.notification_settings', 'whatsapp_test_at', 'UPDATE')               as user_can_reset_test, -- expect false
   (select count(*) from pg_policies where schemaname = 'public')                                                    as policies;     -- expect 104
+```
+
+### Diagnostic for 20261211000002_clear_alert_contacts
+
+```sql
+select
+  exists (select 1 from pg_trigger where tgname = 'memberships_clear_alert_contacts' and not tgisinternal) as trigger_ok,  -- expect true
+  has_function_privilege('authenticated', 'public.clear_alert_contacts()', 'execute')                      as users_can_call, -- expect false
+  (select count(*) from pg_policies where schemaname = 'public')                                          as policies;   -- expect 104
 ```
 
 ### Diagnostic for 20261210000006_alert_deliveries

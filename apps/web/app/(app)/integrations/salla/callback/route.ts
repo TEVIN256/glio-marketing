@@ -51,11 +51,14 @@ export async function GET(request: NextRequest) {
   if (!env.sallaConfigured()) return go(`${base}?e=store&code=SALLA_NOT_CONFIGURED#store`);
 
   let connected = false;
+  // The scopes Salla granted (no secret): logged so a refused call can be read against them.
+  let grantedScope: string | null = null;
   try {
     const connector = new SallaConnector();
     const tokens = await connector.exchangeCode({
       clientId: env.sallaClientId(), clientSecret: env.sallaClientSecret(), redirectUri: env.sallaRedirectUri(), code,
     });
+    grantedScope = tokens.grantedScope ?? null;
     const store = await connector.getStore(tokens);
     const db = serverDb();
     await connectStore(
@@ -63,14 +66,14 @@ export async function GET(request: NextRequest) {
       { workspaceId: pending.ws, clientId: pending.client, userId: access.user.id, platform: "salla", store, tokens, secretRef: newSecretRef("salla") },
     );
     connected = true;
-    console.info(JSON.stringify({ event: "salla_connected", client: pending.client }));
+    console.info(JSON.stringify({ event: "salla_connected", client: pending.client, granted_scope: grantedScope }));
     const period = presetPeriod("30d", todayIn("Asia/Riyadh"));
     // Leave headroom under maxDuration (60 s) for the token exchange already done and the redirect.
     const r = await syncClientStore(db, pending.ws, pending.client, period.from, period.to, Math.max(5_000, 45_000 - (Date.now() - startedAt)));
     return go(`${base}?st=connected${r.complete ? "" : `&sd=${r.days}&sr=${r.remaining}`}#store`);
   } catch (err) {
     const d = describeError(err);
-    console.error(JSON.stringify({ event: connected ? "salla_first_sync_failed" : "salla_connect_failed", client: pending.client, code: d.code, error: d.message }));
+    console.error(JSON.stringify({ event: connected ? "salla_first_sync_failed" : "salla_connect_failed", client: pending.client, code: d.code, error: d.message, granted_scope: grantedScope }));
     return go(connected ? `${base}?st=connected&e=store&code=${encodeURIComponent(d.code)}#store`
       : `${base}?e=store&code=${encodeURIComponent(d.code)}#store`);
   }

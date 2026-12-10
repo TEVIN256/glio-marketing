@@ -19,7 +19,7 @@ describe("Salla OAuth (Custom Mode)", () => {
       return ok({ access_token: "at", expires: 1209599, refresh_token: "rt", scope: "orders.read offline_access", token_type: "bearer" });
     };
     const t = await new SallaConnector({ fetch }).exchangeCode({ clientId: "123", clientSecret: "sec", redirectUri: "https://x.example.test/cb", code: "c1" });
-    expect(t).toEqual({ accessToken: "at", refreshToken: "rt", expiresIn: 1209599 });
+    expect(t).toEqual({ accessToken: "at", refreshToken: "rt", expiresIn: 1209599, grantedScope: "orders.read offline_access" });
     expect(seen!.url).toBe("https://accounts.salla.sa/oauth2/token");
     expect(seen!.url).not.toContain("sec");
     expect(seen!.headers).toMatchObject({ "Content-Type": "application/x-www-form-urlencoded" });
@@ -35,7 +35,7 @@ describe("Salla OAuth (Custom Mode)", () => {
       return ok({ access_token: "at2", expires_in: 1209599, refresh_token: "rt2", token_type: "bearer" });
     };
     expect(await new SallaConnector({ fetch }).refresh({ clientId: "1", clientSecret: "s", refreshToken: "rt1" }))
-      .toEqual({ accessToken: "at2", refreshToken: "rt2", expiresIn: 1209599 });
+      .toEqual({ accessToken: "at2", refreshToken: "rt2", expiresIn: 1209599, grantedScope: null });
     expect(Object.fromEntries(new URLSearchParams(body))).toEqual({ grant_type: "refresh_token", refresh_token: "rt1", client_id: "1", client_secret: "s" });
   });
 
@@ -72,6 +72,9 @@ describe("Salla store and errors", () => {
     expect(e.message).toContain("orders.read");
     const invalid = answer(401, { status: 401, success: false, error: { code: "Unauthorized", message: "The access token is invalid" } });
     await expect(new SallaConnector({ fetch: invalid }).getStore(tokens)).rejects.toMatchObject({ code: "SALLA_UNAUTHORIZED", retryable: false });
+    // Salla's own error (no token in it) is kept in the message for the log line.
+    await expect(new SallaConnector({ fetch: invalid }).getStore(tokens)).rejects.toThrow(/\/store\/info; salla: .*The access token is invalid/);
+    await expect(new SallaConnector({ fetch: invalid }).getStore(tokens)).rejects.not.toThrow(new RegExp(tokens.accessToken));
     const busy = await new SallaConnector({ fetch: answer(429, { status: 429, success: false, error: { code: "too_many_requests" } }) }).getStore(tokens).catch((x) => x);
     expect(busy).toBeInstanceOf(PlatformError);
     expect(busy).toMatchObject({ code: "SALLA_RATE_LIMITED", retryable: true });

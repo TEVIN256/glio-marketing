@@ -57,6 +57,8 @@ export const SALLA_SCOPE = "offline_access";
 export interface SallaTokens {
   accessToken: string;
   refreshToken: string;
+  /** The scopes Salla says it granted (token response `scope`), for diagnostics only; not stored. */
+  grantedScope?: string | null;
   /** Lifetime of the access token in seconds, as returned. */
   expiresIn: number | null;
 }
@@ -155,7 +157,10 @@ export class SallaConnector {
     if (!accessToken || !refreshToken) {
       throw new PlatformError("Salla's token response is missing a token (was offline_access granted?)", "salla", "SALLA_TOKEN_FAILED", false);
     }
-    return { accessToken, refreshToken, expiresIn: lifetimeSeconds(body.expires_in ?? body.expires) };
+    return {
+      accessToken, refreshToken, expiresIn: lifetimeSeconds(body.expires_in ?? body.expires),
+      grantedScope: str(body.scope),
+    };
   }
 
   async getStore(tokens: SallaTokens): Promise<SallaStore> {
@@ -219,7 +224,10 @@ export class SallaConnector {
         throw new PlatformError(`Salla: the app lacks the scope ${scope} for ${path}`, "salla", "SALLA_SCOPE_MISSING", false);
       }
       const e = statusError(res.status);
-      e.message = `${e.message} (${path})`;
+      // Salla's own error object (code, message; never a token) goes into the log line, to tell a
+      // revoked token from a refused scope or a blocked app without guessing.
+      const detail = body?.error === undefined ? "" : `; salla: ${JSON.stringify(body.error).slice(0, 300)}`;
+      e.message = `${e.message} (${path}${detail})`;
       throw e;
     }
     if (!body || typeof body !== "object" || body.success !== true) {

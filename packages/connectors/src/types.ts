@@ -144,7 +144,7 @@ export class PlatformError extends Error {
 }
 
 /** Minimal fetch signature so tests can inject a fake HTTP layer. */
-export type FetchLike = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<{
+export type FetchLike = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<{
   status: number;
   json(): Promise<unknown>;
 }>;

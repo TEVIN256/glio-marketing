@@ -9,6 +9,7 @@ When an item is built, move its outcome to `DECISIONS.md` (ADR) and `RUNBOOK.md`
 
 - When the first partial return appears, calibrate the exact refund deduction against that order (RUNBOOK).
 - A second Zid client needs per-store app keys (one private app per store) or a public App Market app.
+- Zid's connector has no request time limit (Salla's has 15 s, ADR-074): add one so a stuck Zid call can't use up the daily store job.
 - Later: Salla with the same design; per-channel attribution needs UTM data Zid's order list doesn't carry.
 
 ## Later

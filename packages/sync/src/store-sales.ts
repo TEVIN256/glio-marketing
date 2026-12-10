@@ -328,14 +328,38 @@ async function loadConnection(db: SqlExecutor, connectionId: string): Promise<Co
   return c as ConnectionRow;
 }
 
-async function markFailure(db: SqlExecutor, connectionId: string, err: unknown): Promise<void> {
-  // Name the failure: platform codes as they are; database errors by their SQLSTATE; amounts and others by kind.
+/** Codes that mean the store's sign-in is gone: the store is marked "needs reconnecting". */
+const REAUTH_CODES = new Set(["ZID_UNAUTHORIZED", "ZID_TOKEN_FAILED", "SALLA_UNAUTHORIZED", "SALLA_TOKEN_FAILED"]);
+
+/**
+ * Codes that mean one store day's orders couldn't be read safely (ADR-074): that day is skipped and the
+ * code recorded on the store, the other days still sync. Sign-in, network and response-format errors
+ * are not here: they stop the sync.
+ */
+const DAY_REFUSAL_CODES = new Set([
+  "ZID_MIXED_CURRENCY", "ZID_MISSING_TOTAL", "ZID_TOO_MANY_ORDERS",
+  "SALLA_UNKNOWN_STATUS", "SALLA_BAD_DATE", "SALLA_MIXED_CURRENCY", "SALLA_MISSING_TOTAL", "SALLA_TOO_MANY_ORDERS",
+  "STORE_BAD_AMOUNT",
+]);
+
+/** Name a failure: platform codes as they are; database errors by their SQLSTATE; amounts and others by kind. */
+function errorCode(err: unknown): string {
   const raw = (err as { code?: unknown })?.code;
-  const code = err instanceof PlatformError ? err.code
+  return err instanceof PlatformError ? err.code
     : err instanceof MoneyError ? "STORE_BAD_AMOUNT"
     : typeof raw === "string" && /^[A-Z0-9_]{2,40}$/.test(raw) ? `STORE_DB_${raw}`
     : `STORE_SYNC_FAILED_${(err as Error)?.name ?? "UNKNOWN"}`.slice(0, 60);
-  const reauth = ["ZID_UNAUTHORIZED", "ZID_TOKEN_FAILED", "SALLA_UNAUTHORIZED", "SALLA_TOKEN_FAILED"].includes(code);
+}
+
+function dayRefusalCode(err: unknown): string | null {
+  if (!(err instanceof PlatformError) && !(err instanceof MoneyError)) return null;
+  const code = errorCode(err);
+  return DAY_REFUSAL_CODES.has(code) ? code : null;
+}
+
+async function markFailure(db: SqlExecutor, connectionId: string, err: unknown, opts: { reauth?: boolean } = {}): Promise<void> {
+  const code = errorCode(err);
+  const reauth = (opts.reauth ?? true) && REAUTH_CODES.has(code);
   await db.query(
     `update public.store_connections set last_error_code = $2, status = case when $3 then 'needs_reauth' else status end where id = $1`,
     [connectionId, code, reauth],
@@ -402,11 +426,24 @@ export async function syncStoreSales(
   const queue = [...all.filter((d) => !have.has(d)), ...all.filter((d) => have.has(d))];
   let days = 0;
   let orders = 0;
+  /** The first day refused for its data (ADR-074): recorded on the store, the other days still synced. */
+  let refused: string | null = null;
   try {
     for (const day of queue) {
       if (args.deadlineAt !== undefined && now() >= args.deadlineAt) break;
       days++;
-      const result = await fetchStoreDay(deps, c, secret, day, tz);
+      let result;
+      try {
+        result = await fetchStoreDay(deps, c, secret, day, tz);
+      } catch (err) {
+        const code = dayRefusalCode(err);
+        if (!code) throw err;
+        // A day GLIO can't read safely keeps no new figures, but must not block every other day: being
+        // "missing", it would come first in every later sync and stop it there.
+        console.error(JSON.stringify({ event: "store_day_refused", connection: c.id, day, code, error: (err as Error).message.slice(0, 300) }));
+        refused ??= code;
+        continue;
+      }
       const figures = result.figures;
       if (!figures) continue;
       orders += figures.orders;
@@ -438,12 +475,15 @@ export async function syncStoreSales(
       });
     }
   } catch (err) {
-    await markFailure(deps.db, c.id, err);
+    // Refused sign-in, but the stored tokens changed since this sync read them (a refresh ran meanwhile and
+    // Salla retired the old access token): the store is fine, so it is not marked for reconnecting.
+    const rotated = REAUTH_CODES.has(errorCode(err)) && await deps.secrets.get(c.secret_ref).then((v) => v !== secret, () => false);
+    await markFailure(deps.db, c.id, err, { reauth: !rotated });
     throw err;
   }
   await deps.db.query(
-    "update public.store_connections set last_synced_at = now(), last_error_code = null, status = 'active' where id = $1",
-    [c.id],
+    "update public.store_connections set last_synced_at = now(), last_error_code = $2, status = 'active' where id = $1",
+    [c.id, refused],
   );
   return { days, orders, complete: days === queue.length, remaining: queue.length - days };
 }

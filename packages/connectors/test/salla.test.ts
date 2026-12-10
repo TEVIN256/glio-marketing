@@ -46,9 +46,29 @@ describe("Salla OAuth (Custom Mode)", () => {
     const reused: FetchLike = async () => ({ status: 401, json: async () => ({ error: "invalid_grant", error_description: "The provided authorization grant … is invalid" }) });
     await expect(new SallaConnector({ fetch: reused }).refresh({ clientId: "1", clientSecret: "s", refreshToken: "used" }))
       .rejects.toMatchObject({ code: "SALLA_TOKEN_FAILED", retryable: false });
+    // Salla busy or down is not a refused token (the store isn't marked for reconnecting), and is never retried at once.
     const down: FetchLike = async () => ({ status: 503, json: async () => ({}) });
     await expect(new SallaConnector({ fetch: down }).refresh({ clientId: "1", clientSecret: "s", refreshToken: "r" }))
-      .rejects.toMatchObject({ code: "SALLA_TOKEN_FAILED", retryable: false });
+      .rejects.toMatchObject({ code: "SALLA_TOKEN_UNAVAILABLE", retryable: false });
+    const busy: FetchLike = async () => ({ status: 429, json: async () => ({}) });
+    await expect(new SallaConnector({ fetch: busy }).refresh({ clientId: "1", clientSecret: "s", refreshToken: "r" }))
+      .rejects.toMatchObject({ code: "SALLA_TOKEN_UNAVAILABLE", retryable: false });
+    const unreachable: FetchLike = async () => { throw new Error("timeout"); };
+    await expect(new SallaConnector({ fetch: unreachable }).refresh({ clientId: "1", clientSecret: "s", refreshToken: "r" }))
+      .rejects.toMatchObject({ code: "SALLA_NETWORK", retryable: false });
+  });
+
+  it("gives every call a time limit", async () => {
+    const signals: Array<AbortSignal | undefined> = [];
+    const fetch: FetchLike = async (url, init) => {
+      signals.push(init?.signal);
+      return url.includes("/oauth2/") ? ok({ access_token: "at", expires: 1, refresh_token: "rt" }) : ok({ status: 200, success: true, data: { id: 1 } });
+    };
+    const c = new SallaConnector({ fetch });
+    await c.refresh({ clientId: "1", clientSecret: "s", refreshToken: "r" });
+    await c.getStore(tokens);
+    expect(signals).toHaveLength(2);
+    for (const s of signals) expect(s).toBeInstanceOf(AbortSignal);
   });
 });
 
@@ -84,7 +104,7 @@ describe("Salla store and errors", () => {
 });
 
 describe("Salla orders", () => {
-  it("asks for one day, reads pages in order, de-duplicates, keeps only the day's orders, and drops personal data", async () => {
+  it("asks for the day before to the day after, reads pages in order, de-duplicates, keeps only the day's orders, and drops personal data", async () => {
     const urls: string[] = [];
     const page1 = Array.from({ length: 30 }, (_, i) => sallaOrder(i + 1));
     const page2 = [
@@ -99,7 +119,7 @@ describe("Salla orders", () => {
       return ok(page === "1" ? sallaPage(page1, 1, 2, 34) : sallaPage(page2, 2, 2, 34));
     };
     const day = await new SallaConnector({ fetch }).ordersForDay(tokens, "2026-01-01", "Asia/Riyadh");
-    expect(Object.fromEntries(new URL(urls[0]!).searchParams)).toEqual({ from_date: "2026-01-01", to_date: "2026-01-01", per_page: "30", page: "1" });
+    expect(Object.fromEntries(new URL(urls[0]!).searchParams)).toEqual({ from_date: "2025-12-31", to_date: "2026-01-02", per_page: "30", page: "1" });
     expect(new URL(urls[0]!).pathname).toBe("/admin/v2/orders");
     expect(urls).toHaveLength(2);
     expect(day.orders.map((o) => o.id)).toEqual([...Array.from({ length: 31 }, (_, i) => String(i + 1)), "33"]);
@@ -126,6 +146,12 @@ describe("Salla orders", () => {
     await expect(new SallaConnector({ fetch }).ordersForDay(tokens, "2026-01-01", "Asia/Riyadh")).rejects.toMatchObject({ code: "SALLA_BAD_DATE" });
     expect(() => storeDayOf({ id: "1", date: "2026-01-01 10:00:00", timezone: "Not/AZone" }, "Asia/Riyadh")).toThrow(/unreadable date/);
     expect(storeDayOf({ id: "1", date: "2026-07-01 22:30:00.000000", timezone: "Europe/London" }, "Asia/Riyadh")).toBe("2026-07-02"); // BST +1 → Riyadh +3
+  });
+
+  it("refuses an order without an id rather than merging it with others", () => {
+    expect(() => redactSallaOrder({ ...sallaOrder(1), id: undefined })).toThrow(PlatformError);
+    expect(() => redactSallaOrder({ ...sallaOrder(1), id: " " })).toThrow(/without an id/);
+    expect(redactSallaOrder({ ...sallaOrder(1), id: "abc" }).id).toBe("abc");
   });
 
   it("redacts a string total and refund amounts as written", () => {

@@ -35,9 +35,11 @@ import { utcOffsetFor } from "../zid/connector.ts";
  *    an expired, revoked or uninstalled token answers 401 "The access token is invalid".
  *
  * NOT settled by the docs (TODO(salla), verified on the demo store, RUNBOOK):
- *  - whether from_date / to_date are inclusive and in which time zone. GLIO asks for one day
- *    (from_date = to_date = day), then places every order on its day from the order's own date
- *    and time zone, and drops any order that belongs to another day (that day's request counts it).
+ *  - whether from_date / to_date are inclusive and in which time zone (store time or UTC). So GLIO
+ *    asks for the day before to the day after (from_date = day − 1, to_date = day + 1), then places
+ *    every order on its day from the order's own date and time zone and keeps only that day's
+ *    (ADR-074). Asking for the day alone would lose the orders just after midnight for good if
+ *    Salla's filter used UTC days: neither day's request would keep them.
  *  - what refund_amount means exactly. It is kept (amounts only) and flags an order as partly
  *    refunded; it is never deducted.
  *
@@ -49,8 +51,10 @@ export const SALLA_ACCOUNTS_BASE = "https://accounts.salla.sa";
 export const SALLA_API_BASE = "https://api.salla.dev/admin/v2";
 export const SALLA_ORDERS_ENDPOINT = "/orders";
 export const SALLA_PAGE_SIZE = 30;
-/** Safety stop: 100 pages × 30 = 3,000 orders in one store day. */
+/** Safety stop: 100 pages × 30 = 3,000 orders in the three days asked for one store day. */
 export const SALLA_MAX_PAGES = 100;
+/** Every Salla call gives up after this long, so one stuck request can't use up a whole job's time. */
+export const SALLA_TIMEOUT_MS = 15_000;
 /** Requested on the permission page; the store's other scopes are those ticked in the Partners dashboard. */
 export const SALLA_SCOPE = "offline_access";
 
@@ -139,14 +143,18 @@ export class SallaConnector {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
         body: new URLSearchParams(form).toString(),
+        signal: AbortSignal.timeout(SALLA_TIMEOUT_MS),
       });
     } catch {
-      throw new PlatformError("Could not reach Salla's sign-in service", "salla", "SALLA_NETWORK", true);
+      // Not retryable here: if Salla used a refresh token but the answer was lost, an immediate retry would reuse it.
+      throw new PlatformError("Could not reach Salla's sign-in service", "salla", "SALLA_NETWORK", false);
     }
     const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-    // A refresh is never retried: if Salla used the token but the answer was lost, a second try would reuse it.
+    // A refresh is never retried at once (see above). Salla being busy or down is NOT a refused token: the
+    // store keeps its status and the next daily run tries again (ADR-074). If Salla had in fact used the
+    // token, that try is refused and the store is then marked for reconnecting, as it would be now.
     if (res.status === 429 || res.status >= 500) {
-      throw new PlatformError(`Salla's token endpoint answered HTTP ${res.status}`, "salla", "SALLA_TOKEN_FAILED", false);
+      throw new PlatformError(`Salla's token endpoint answered HTTP ${res.status}`, "salla", "SALLA_TOKEN_UNAVAILABLE", false);
     }
     if (res.status !== 200 || !body) {
       // Wrong app keys or callback URL, a used/expired code, or a refresh token already used (invalid_grant).
@@ -179,8 +187,9 @@ export class SallaConnector {
 
   /** Every order CREATED on one store day (`day` in `timeZone`), redacted. */
   async ordersForDay(tokens: SallaTokens, day: string, timeZone: string): Promise<SallaOrdersDay> {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error(`Bad day: ${day}`);
-    const base = { from_date: day, to_date: day, per_page: String(SALLA_PAGE_SIZE) };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(Date.parse(`${day}T00:00:00Z`))) throw new Error(`Bad day: ${day}`);
+    // The day before to the day after, whatever Salla's filter means (see the header); then only the day's orders are kept.
+    const base = { from_date: shiftDay(day, -1), to_date: shiftDay(day, 1), per_page: String(SALLA_PAGE_SIZE) };
     const all: SallaRedactedOrder[] = [];
     let totalReported: number | null = null;
     let page = 1;
@@ -211,6 +220,7 @@ export class SallaConnector {
       res = await this.fetchImpl(`${SALLA_API_BASE}${path}${qs ? `?${qs}` : ""}`, {
         method: "GET",
         headers: { Accept: "application/json", "Accept-Language": "en", Authorization: `Bearer ${tokens.accessToken}` },
+        signal: AbortSignal.timeout(SALLA_TIMEOUT_MS),
       });
     } catch {
       throw new PlatformError("Could not reach Salla", "salla", "SALLA_NETWORK", true);
@@ -245,8 +255,11 @@ export function redactSallaOrder(o: Record<string, unknown>): SallaRedactedOrder
   const rate = obj(o.exchange_rate);
   const refund = obj(obj(o.payment_actions)?.refund_action);
   const refundAmount = obj(refund?.refund_amount);
+  // The id de-duplicates the pages: orders without one would collapse into one and be under-counted.
+  const id = typeof o.id === "number" && Number.isFinite(o.id) ? String(o.id) : str(o.id);
+  if (!id) throw new PlatformError("Salla returned an order without an id", "salla", "SALLA_BAD_RESPONSE", false);
   return {
-    id: String(o.id),
+    id,
     reference_id: num(o.reference_id),
     date: str(date?.date),
     timezone: str(date?.timezone),
@@ -282,6 +295,13 @@ export function storeDayOf(o: Pick<SallaRedactedOrder, "id" | "date" | "timezone
   const instant = Date.parse(`${m[1]}T${m[2]}:${m[3]}:${m[4]}${offset.slice(0, 3)}:${offset.slice(3)}`);
   if (!Number.isFinite(instant)) throw refuse();
   return new Intl.DateTimeFormat("en-CA", { timeZone: storeTimeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(instant));
+}
+
+/** yyyy-mm-dd plus `n` calendar days (UTC arithmetic, no time zone involved). */
+function shiftDay(day: string, n: number): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
 }
 
 /** Salla's "expires": seconds of lifetime (Custom Mode); a unix timestamp would be read as such. */

@@ -33,7 +33,10 @@ When an item is built, move its outcome to `DECISIONS.md` (ADR) and `RUNBOOK.md`
 - **Meta (built 2026-11-30, ADR-046) — PAUSED by the owner (2026-12-05).** Where it stopped: the GLIO Meta app is not
   created yet. The owner reached WAKE UP's Business Suite (portfolio 1039252572251262) with WAKE UP's Instagram login,
   which has no ad account access and can't use Facebook Login. To resume: log in with the Facebook profile that runs
-  WAKE UP's ads in Ads Manager, confirm the ad account, then create the app (RUNBOOK "Meta Marketing API app"). Next: "today so far" from
+  WAKE UP's ads in Ads Manager, confirm the ad account, then create the app (RUNBOOK "Meta Marketing API app"). Checked 2026-12-10 with the "Wake Up" Facebook
+  profile: it sees the business portfolio "wakeuproastery" with **0 ad accounts** and only a personal ad account that
+  has never run an ad, so WAKE UP's Meta ads (if any) are run from another login or business. Ask WAKE UP who runs
+  them; if none, Meta waits for a client that advertises there. Next: "today so far" from
   `hourly_stats_aggregated_by_advertiser_time_zone`; Advanced access for `ads_read` after Business Verification.
 - **Google Ads (built 2026-12-01, ADR-048, waiting for Explorer access and a client with Google Ads spend).** Next: OAuth
   app verification (sensitive scope, demo video) before 100 users; "today so far" (`segments.hour`).

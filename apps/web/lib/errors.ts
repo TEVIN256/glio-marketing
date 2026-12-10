@@ -85,6 +85,8 @@ export const ERROR_HINTS: Record<string, { ar: string; en: string }> = {
   RESEND_422: { ar: "رفض Resend الرسالة: تحقق من توثيق النطاق في Resend ومن عناوين المستلمين.", en: "Resend rejected the email: check the domain is verified in Resend and the recipients are valid." },
   REPORT_PERIOD_NOT_OVER: { ar: "التقرير يغطي الأيام المكتملة فقط: اجعل تاريخ النهاية أمس أو قبله.", en: "Reports cover finished days only: set the end date to yesterday or earlier." },
   NO_RECIPIENTS: { ar: "أضف مستلمًا واحدًا على الأقل واحفظ أولًا.", en: "Add at least one recipient and save first." },
+  REPORT_SENT_RECENTLY: { ar: "أُرسل تقرير هذا العميل قبل دقائق. انتظر ١٠ دقائق ثم أعد المحاولة.", en: "This client's report was sent a few minutes ago. Wait 10 minutes, then try again." },
+  REPORT_DAILY_LIMIT: { ar: "بلغت مساحة العمل حد رسائل التقارير اليدوية لهذا اليوم. التقارير المجدولة تُرسل كالمعتاد.", en: "This workspace has reached today's limit for reports sent by hand. Scheduled reports still go out." },
   GUARDRAIL_MAX_INCREASE: { ar: "الزيادة أكبر من الحد المسموح في التغيير الواحد (حدود الأمان).", en: "The increase is above the per-change limit (safety limits)." },
   GUARDRAIL_MAX_DAILY_BUDGET: { ar: "الميزانية أعلى من الحد الأقصى اليومي لهذا العميل (حدود الأمان).", en: "The budget is above this client's maximum daily budget (safety limits)." },
   BUDGET_CHANGED: {
@@ -95,6 +97,8 @@ export const ERROR_HINTS: Record<string, { ar: string; en: string }> = {
   ADGROUP_NOT_FOUND: { ar: "لم يُعثر على المجموعة الإعلانية في الحملة.", en: "The ad group wasn't found in the campaign." },
   BUDGET_NOT_DAILY: { ar: "هذه الحملة لا تستخدم ميزانية يومية.", en: "This campaign doesn't use a daily budget." },
   ACCOUNT_NOT_ACTIVE: { ar: "الحساب الإعلاني غير نشط.", en: "The ad account isn't active." },
+  GUARDRAIL_MAX_INCREASE_24H: { ar: "مجموع الزيادات على هذه الحملة خلال آخر 24 ساعة أكبر من الحد المسموح (حدود الأمان). أعد المحاولة غدًا أو عدّل حدود الأمان.", en: "Raises to this campaign over the last 24 hours add up to more than the allowed increase (safety limits). Try again tomorrow or change the safety limits." },
+  UNDO_TOO_OLD: { ar: "يمكن التراجع عن التغييرات خلال آخر 30 يومًا فقط.", en: "Only changes from the last 30 days can be undone." },
   UNDO_NOT_LATEST: { ar: "يوجد تغيير أحدث على هذه الحملة؛ تراجع عنه أولًا.", en: "A newer change to this campaign is in effect; undo that one first." },
   UNDO_IN_PROGRESS: { ar: "يوجد تراجع قيد التنفيذ لهذا التغيير.", en: "An undo for this change already exists." },
   "55000": { ar: "تم البتّ في هذا الطلب مسبقًا.", en: "This request was already decided." },

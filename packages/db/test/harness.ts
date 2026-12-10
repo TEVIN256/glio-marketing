@@ -58,6 +58,9 @@ export class TestDb {
     for (const file of readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".sql")).sort()) {
       await db.applySql(readFileSync(join(MIGRATIONS_DIR, file), "utf8"));
     }
+    // Production is invite-only (ADR-076); tests create workspaces for fresh users, so sign-up is open here.
+    // The tenancy test closes it again to check the invite-only rule.
+    await db.applySql("update public.platform_config set open_signup = true");
     return db;
   }
 
@@ -123,3 +126,16 @@ export const user = (id: string): Actor => ({ kind: "user", id });
 export const anon: Actor = { kind: "anon" };
 export const service: Actor = { kind: "service" };
 export const superuser: Actor = { kind: "superuser" };
+
+/**
+ * Inside a signed-in user's transaction, run one statement as the server (service_role), then switch back.
+ * For seeding rows only the server may write (e.g. ad accounts, ADR-076) between the user's own writes.
+ */
+export async function asServer(q: Query, text: string, params?: unknown[]): Promise<Record<string, any>[]> {
+  await q("set local role service_role");
+  try {
+    return await q(text, params);
+  } finally {
+    await q("set local role authenticated");
+  }
+}

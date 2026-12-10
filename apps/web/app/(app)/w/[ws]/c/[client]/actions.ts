@@ -11,6 +11,7 @@ import { env } from "@/lib/env";
 import { describeError } from "@/lib/errors";
 import { GOOGLE_OAUTH_COOKIE, META_OAUTH_COOKIE, OAUTH_MAX_AGE_SECONDS, SALLA_OAUTH_COOKIE, SNAPCHAT_OAUTH_COOKIE, TIKTOK_OAUTH_COOKIE, ZID_OAUTH_COOKIE, newPendingConnection } from "@/lib/oauth-state";
 import { syncClientStore } from "@/lib/store";
+import { checkManualReportLimit } from "@/lib/send-limits";
 import { serverDb } from "@/lib/server-db";
 import { loadToday } from "@/lib/today";
 import { parseAlertSettingsForm } from "@/lib/alerts";
@@ -209,6 +210,7 @@ export async function sendReportNow(formData: FormData) {
       .from("report_schedules").select("recipients, language").eq("client_id", client).maybeSingle();
     const recipients = (schedule?.recipients as string[] | undefined) ?? [];
     if (recipients.length === 0) throw Object.assign(new Error("No recipients"), { code: "NO_RECIPIENTS" });
+    await checkManualReportLimit(serverDb(), ws, client, recipients.length);
     const result = await deliverReport(
       {
         db: serverDb(), mailer: new ResendMailer(env.resendApiKey()),

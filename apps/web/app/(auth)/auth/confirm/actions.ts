@@ -16,6 +16,10 @@ export async function confirmEmailLink(formData: FormData) {
   const link = parseEmailLink(formData.get("token_hash"), formData.get("type"));
   if (!link) redirect("/login?e=link");
   const supabase = await supabaseAsUser();
+  // Someone already signed in here must sign out first: otherwise a link from
+  // someone else's email could quietly switch this browser to their account.
+  const { data: current } = await supabase.auth.getUser();
+  if (current.user) redirect(`/auth/confirm?token_hash=${encodeURIComponent(link.tokenHash)}&type=${link.type}`);
   const { error } = await supabase.auth.verifyOtp({ type: link.type, token_hash: link.tokenHash });
   if (error) {
     console.error(JSON.stringify({ event: "email_link_failed", type: link.type, code: error.code ?? null, status: error.status ?? null }));

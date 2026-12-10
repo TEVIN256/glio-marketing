@@ -44,4 +44,11 @@ describe("approvals notification email", () => {
     expect(e.html).not.toContain("<img src=x");
     expect(e.html).toContain("&lt;b&gt;Evil&lt;/b&gt;");
   });
+
+  it("shows a person's typed reason even when their request carries evidence (ADR-076)", () => {
+    const forged = item({ kind: "campaign.budget", reason: "Typed by a person (synthetic)", payload: suggestion.payload });
+    const plain = render([forged]).html.replace(/<[^>]+>/g, "");
+    expect(plain).toContain("Typed by a person (synthetic)");
+    expect(plain).not.toContain("SAR 3.35");
+  });
 });

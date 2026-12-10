@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { parseEmailLink } from "@/lib/email-link";
 import { getDict } from "@/lib/i18n";
+import { supabaseAsUser } from "@/lib/supabase/server";
+import { signOut } from "../../../actions";
 import { confirmEmailLink } from "./actions";
 
 // The URL carries a one-time token: keep it out of search engines and referrers.
@@ -22,6 +24,16 @@ export default async function ConfirmEmailLinkPage({ searchParams }: { searchPar
     );
   }
   const recovery = link.type === "recovery";
+  const { data: current } = await (await supabaseAsUser()).auth.getUser();
+  if (current.user) {
+    return (
+      <div className="auth stack">
+        <h1>{recovery ? t.confirmTitleRecovery : t.confirmTitleSignup}</h1>
+        <p className="notice warn" role="alert">{t.confirmSignedIn} <span dir="ltr">{current.user.email}</span></p>
+        <form action={signOut}><button type="submit">{t.signOut}</button></form>
+      </div>
+    );
+  }
   return (
     <div className="auth stack">
       <h1>{recovery ? t.confirmTitleRecovery : t.confirmTitleSignup}</h1>

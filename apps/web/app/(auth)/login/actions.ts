@@ -3,7 +3,9 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { NEXT_COOKIE, safeNext } from "@/lib/safe-next";
-import { supabaseAsUser } from "@/lib/supabase/server";
+import { serverDb } from "@/lib/server-db";
+import { mayCreateAccount } from "@/lib/signup-gate";
+import { requireUser, supabaseAsUser } from "@/lib/supabase/server";
 
 function credentials(formData: FormData) {
   return {
@@ -52,6 +54,10 @@ export async function resendConfirmation(formData: FormData) {
 export async function signUp(formData: FormData) {
   const { email, password } = credentials(formData);
   if (password.length < 8) redirect("/login?mode=signup&e=signup");
+  if (!(await mayCreateAccount(serverDb(), email))) {
+    console.info(JSON.stringify({ event: "sign_up_not_invited" }));
+    redirect(withNext("/login?mode=signup&e=invite_only", safeNext(formData.get("next"))));
+  }
   const origin = (await headers()).get("origin") ?? "";
   const supabase = await supabaseAsUser();
   const { error } = await supabase.auth.signUp({
@@ -97,9 +103,11 @@ export async function updatePassword(formData: FormData) {
   const confirm = String(formData.get("confirm") ?? "");
   if (password.length < 8) redirect("/reset-password?e=weak");
   if (password !== confirm) redirect("/reset-password?e=mismatch");
-  const supabase = await supabaseAsUser();
-  const { data: auth } = await supabase.auth.getUser();
+  const { data: auth } = await (await supabaseAsUser()).auth.getUser();
   if (!auth.user) redirect("/login?mode=forgot&e=expired");
+  // Someone with two-step sign-in must pass it before changing the password:
+  // a reset email alone is not enough to take over the account.
+  const { supabase } = await requireUser({ allowTwoStepSetup: true });
   const { error } = await supabase.auth.updateUser({ password });
   if (error) {
     console.error(JSON.stringify({ event: "password_update_failed", code: error.code ?? null, status: error.status ?? null }));

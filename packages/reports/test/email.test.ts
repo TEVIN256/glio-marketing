@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { TestDb, service, superuser, user } from "@glio/db/test-harness";
+import { asServer, TestDb, service, superuser, user } from "@glio/db/test-harness";
 import { type FetchLike, TikTokConnector } from "@glio/connectors";
 import { InMemorySecretStore, type SqlExecutor, reconcile, runSync } from "@glio/sync";
 import { PAGE_1, PAGE_2, tiktokAccountTotals } from "../../connectors/test/fixtures/tiktok-report.ts";
@@ -241,7 +241,7 @@ beforeAll(async () => {
   let accountId = "";
   await db.as(user(owner), async (q) => {
     clientId = (await q("insert into clients (workspace_id, name) values ($1, 'Test Client E1') returning id", [wsId]))[0]!.id;
-    accountId = (await q(
+    accountId = (await asServer(q,
       "insert into ad_accounts (workspace_id, client_id, platform, external_id, currency) values ($1, $2, 'tiktok', 'test-advertiser-e1', 'SAR') returning id",
       [wsId, clientId]))[0]!.id;
     await q(

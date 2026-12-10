@@ -19,6 +19,8 @@ export const env = {
   supabaseSecretKey: () => process.env.SUPABASE_SECRET_KEY ?? "",
   accountDeletionConfigured: () => Boolean(process.env.SUPABASE_SECRET_KEY),
   demoMode: () => process.env.GLIO_DEMO_MODE === "1",
+  /** Comma-separated emails of the people who run this GLIO install (ADR-076). Not secret, but private. */
+  operatorEmails: () => process.env.GLIO_OPERATOR_EMAILS ?? "",
   /** TikTok Marketing API app (developer portal). The secret is SERVER ONLY. */
   tiktokAppId: () => required("TIKTOK_APP_ID"),
   tiktokAppSecret: () => required("TIKTOK_APP_SECRET"),

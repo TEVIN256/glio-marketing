@@ -48,6 +48,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       {q.e === "exists" && <p className="notice error" role="alert">{t.authExists} <a href={withNext("/login")}>{t.signIn}</a></p>}
       {q.e === "weak" && <p className="notice error" role="alert">{t.authWeak}</p>}
       {q.e === "signup" && <p className="notice error" role="alert">{t.signUpError}</p>}
+      {q.e === "invite_only" && <p className="notice error" role="alert">{t.authInviteOnly}</p>}
       {q.e === "unconfirmed" && (
         <div className="notice warn" role="alert">
           <p style={{ margin: 0 }}>{t.authUnconfirmed}</p>

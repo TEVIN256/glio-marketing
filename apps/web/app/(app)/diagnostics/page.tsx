@@ -1,20 +1,21 @@
 import { notFound } from "next/navigation";
 import { diagnoseDatabase } from "@/lib/diagnose";
+import { env } from "@/lib/env";
+import { isOperator, parseOperatorEmails } from "@/lib/operators";
 import { serverDb } from "@/lib/server-db";
 import { type Check, runSystemChecks } from "@/lib/system-check";
 import { requireUser } from "@/lib/supabase/server";
 
 /**
- * Setup diagnostics for workspace owners: a live system check (configuration,
+ * Setup diagnostics for GLIO operators only (GLIO_OPERATOR_EMAILS, ADR-076): a live system check (configuration,
  * schema, Vault, TikTok, recent failures), then the database connection
  * settings. Shows no secret values.
  */
 export const dynamic = "force-dynamic";
 
 export default async function Diagnostics() {
-  const { supabase, user } = await requireUser();
-  const { data: owned } = await supabase.from("memberships").select("workspace_id").eq("user_id", user.id).eq("role", "owner").limit(1);
-  if (!owned || owned.length === 0) notFound();
+  const { user } = await requireUser();
+  if (!isOperator(user, parseOperatorEmails(env.operatorEmails()))) notFound();
 
   const d = await diagnoseDatabase(process.env.DATABASE_URL);
   let checks: Check[];

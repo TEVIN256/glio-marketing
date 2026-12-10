@@ -47,7 +47,7 @@ beforeAll(async () => {
   owner = await db.createUser("owner-today@example.test");
   const ws = (await db.as(user(owner), (q) => q("select public.create_workspace('Test Agency Today', 'agency') as id")))[0]!.id;
   const [c] = await db.as(user(owner), (q) => q("insert into clients (workspace_id, name) values ($1, 'Test Client Today') returning id", [ws]));
-  const [a] = await db.as(user(owner), (q) => q(
+  const [a] = await db.as({ kind: "service" }, (q) => q(
     "insert into ad_accounts (workspace_id, client_id, platform, external_id, currency, status) values ($1, $2, 'tiktok', 'test-adv-today', 'SAR', 'active') returning id", [ws, c!.id]));
   account = a!.id;
   await exec.query("insert into ad_account_credentials (ad_account_id, workspace_id, secret_ref) values ($1, $2, 'secret://test/today')", [account, ws]);

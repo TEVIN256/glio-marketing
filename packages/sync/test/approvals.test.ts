@@ -59,15 +59,15 @@ beforeAll(async () => {
   ws = (await db.as(user(owner), (q) => q("select public.create_workspace('Test Agency AP', 'agency') as id")))[0]!.id;
   await db.as(user(owner), async (q) => {
     client = (await q("insert into clients (workspace_id, name) values ($1, 'Test Client AP1') returning id", [ws]))[0]!.id;
-    account = (await q(
-      "insert into ad_accounts (workspace_id, client_id, platform, external_id, currency, status) values ($1, $2, 'tiktok', 'test-adv-ap', 'SAR', 'active') returning id",
-      [ws, client]))[0]!.id;
-    demoAccount = (await q(
-      "insert into ad_accounts (workspace_id, client_id, platform, external_id, currency, status) values ($1, $2, 'tiktok', $3, 'SAR', 'active') returning id",
-      [ws, client, DEMO_EXTERNAL_ID]))[0]!.id;
     await q("insert into memberships (workspace_id, user_id, role) values ($1, $2, 'analyst')", [ws, analyst]);
     await q("insert into client_guardrails (workspace_id, client_id, max_daily_budget_minor, max_budget_increase_pct) values ($1, $2, 100000, 50)", [ws, client]);
   });
+  account = (await exec.query(
+      "insert into ad_accounts (workspace_id, client_id, platform, external_id, currency, status) values ($1, $2, 'tiktok', 'test-adv-ap', 'SAR', 'active') returning id",
+      [ws, client]))[0]!.id;
+  demoAccount = (await exec.query(
+      "insert into ad_accounts (workspace_id, client_id, platform, external_id, currency, status) values ($1, $2, 'tiktok', $3, 'SAR', 'active') returning id",
+      [ws, client, DEMO_EXTERNAL_ID]))[0]!.id;
   await secrets.put("secret://test/ap", TOKEN);
   await exec.query("insert into ad_account_credentials (ad_account_id, workspace_id, secret_ref) values ($1, $2, 'secret://test/ap')", [account, ws]);
   tiktok.state.set("cmp-1", { campaignId: "cmp-1", name: "Test campaign", status: "ENABLE", budgetMinor: "20000", budgetMode: "BUDGET_MODE_DAY" });
@@ -152,6 +152,38 @@ describe("M7 gate: approval executor", () => {
     expect(tiktok.state.get("cmp-3")!.budgetMinor).toBe("22000");
     expect((await undoApproval(deps(), { approvalId: second, userId: owner })).status).toBe("executed");
     expect(tiktok.state.get("cmp-3")!.budgetMinor).toBe("25000");
+  });
+
+  it("raises add up: over 24 hours a campaign can't go past the per-change cap in total (ADR-076)", async () => {
+    tiktok.state.set("cmp-4", { campaignId: "cmp-4", name: "Test campaign 4", status: "ENABLE", budgetMinor: "20000", budgetMode: "BUDGET_MODE_DAY" });
+    const first = await propose("campaign.budget", "cmp-4", { budget_minor: "30000" }); // +50%: allowed
+    await approve(first);
+    expect((await executeApproval(deps(), { approvalId: first, executedBy: owner })).status).toBe("executed");
+    const second = await propose("campaign.budget", "cmp-4", { budget_minor: "40000" }); // +33% on its own, +100% since the first
+    await approve(second);
+    expect(await executeApproval(deps(), { approvalId: second, executedBy: owner })).toMatchObject({ status: "failed", errorCode: "GUARDRAIL_MAX_INCREASE_24H" });
+    expect(tiktok.state.get("cmp-4")!.budgetMinor).toBe("30000");
+    const cut = await propose("campaign.budget", "cmp-4", { budget_minor: "25000" }); // cuts are always allowed
+    await approve(cut);
+    expect((await executeApproval(deps(), { approvalId: cut, executedBy: owner })).status).toBe("executed");
+  });
+
+  it("undo is refused when the budget was changed in the platform since, or the change is over 30 days old", async () => {
+    tiktok.state.set("cmp-5", { campaignId: "cmp-5", name: "Test campaign 5", status: "ENABLE", budgetMinor: "20000", budgetMode: "BUDGET_MODE_DAY" });
+    const id = await propose("campaign.budget", "cmp-5", { budget_minor: "25000" });
+    await approve(id);
+    await executeApproval(deps(), { approvalId: id, executedBy: owner });
+    tiktok.state.get("cmp-5")!.budgetMinor = "27000"; // someone changed it in TikTok
+    expect(await undoApproval(deps(), { approvalId: id, userId: owner })).toMatchObject({ status: "failed", errorCode: "BUDGET_CHANGED" });
+    expect(tiktok.state.get("cmp-5")!.budgetMinor).toBe("27000");
+
+    tiktok.state.set("cmp-6", { campaignId: "cmp-6", name: "Test campaign 6", status: "ENABLE", budgetMinor: "20000", budgetMode: "BUDGET_MODE_DAY" });
+    const old = await propose("campaign.budget", "cmp-6", { budget_minor: "15000" });
+    await approve(old);
+    await executeApproval(deps(), { approvalId: old, executedBy: owner });
+    await db.as(superuser, (q) => q("update approval_requests set executed_at = now() - interval '31 days' where id = $1", [old]));
+    await expect(undoApproval(deps(), { approvalId: old, userId: owner })).rejects.toThrow(/last 30 days/);
+    expect(tiktok.state.get("cmp-6")!.budgetMinor).toBe("15000");
   });
 
   it("undoing a pause re-enables the campaign", async () => {

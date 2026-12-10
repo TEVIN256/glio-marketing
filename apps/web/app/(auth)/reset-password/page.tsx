@@ -6,7 +6,8 @@ import { updatePassword } from "../login/actions";
 export default async function ResetPasswordPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const { t } = await getDict();
   const q = await searchParams;
-  const { user } = await requireUser();
+  // Second step still required if set up; a workspace's two-step rule must not block the reset itself.
+  const { user } = await requireUser({ allowTwoStepSetup: true });
   const error = { weak: t.authWeak, mismatch: t.resetMismatch, same: t.resetSame, rate: t.authRate, auth: t.authError }[q.e ?? ""];
 
   return (

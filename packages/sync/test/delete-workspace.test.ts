@@ -21,7 +21,7 @@ const deps = () => ({ db: exec, secrets, revoke: async (t: string) => { revoked.
 
 async function seed(ws: string, name: string, ref: string): Promise<string> {
   const [c] = await db.as(user(owner), (q) => q("insert into clients (workspace_id, name) values ($1, $2) returning id", [ws, name]));
-  const [a] = await db.as(user(owner), (q) => q(
+  const [a] = await db.as({ kind: "service" }, (q) => q(
     "insert into ad_accounts (workspace_id, client_id, platform, external_id, currency, status) values ($1, $2, 'tiktok', $3, 'SAR', 'active') returning id",
     [ws, c!.id, `${DEMO_EXTERNAL_ID}-${name}`]));
   await exec.query("insert into ad_account_credentials (ad_account_id, workspace_id, secret_ref) values ($1, $2, $3)", [a!.id, ws, ref]);

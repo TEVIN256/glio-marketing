@@ -11,7 +11,7 @@ What is implemented, and what is not yet. Keep this honest: "planned" means not 
 | Hosting region | Development project in **Frankfurt (`eu-central-1`)**, free plan. **Not in Saudi Arabia**: acceptable for synthetic test data only; a residency decision under PDPL (and a paid plan) is required before real customer data |
 | Tenant isolation enforced by the database (RLS on every table) | Implemented (migration 0001), tested |
 | Platform credentials kept server-only | Implemented (migration 0001), tested |
-| Append-only audit log | Implemented (migration 0001), tested |
+| Append-only audit log | Implemented (migration 0001), tested. Since ADR-076 a user can add only the app's own entry kinds, as themselves and dated now; changes made directly through the database (outside the app) aren't audited yet (BACKLOG) |
 | Raw platform responses stored unchanged as evidence for every number | Implemented (migration 0003), immutable, tested |
 | Reconciliation of stored totals against platform totals, drift > 0.5% flagged and logged | Implemented (migration 0004), checks append-only, tested on synthetic data |
 | Proof of what a client was shown (report snapshots + commentary, permanent) | Implemented (migration 0005), tested |
@@ -44,7 +44,7 @@ What is implemented, and what is not yet. Keep this honest: "planned" means not 
 
 | Item | Status |
 |---|---|
-| Email + password sign-up with email confirmation | Implemented (Supabase Auth) |
+| Email + password sign-up with email confirmation | Implemented (Supabase Auth). **Invite-only since ADR-076**: GLIO's sign-up page accepts only an email with an open invitation, and only someone who already owns a workspace can create one (database). An account made directly at Supabase Auth, around the page, can see and create nothing. Invites are limited to 20 per workspace a day |
 | Two-step sign-in (authenticator app, TOTP) | Implemented (ADR-058), **optional per person**: anyone can turn it on from "Your account", with up to two devices (main and backup). Enforced by the database, not only the pages: a session that hasn't entered the code reads and changes nothing (restrictive policy on every table, checked in approving changes and accepting invitations; tested). Owners and managers see who has it on (Team page). Turning it on, adding/removing a device and turning it off are audited. Lost-device recovery is a manual support step after confirming identity (RUNBOOK). Since ADR-059 an owner can **require it for the workspace's owners and managers** (Team page; only from a session that entered a code; audited): until they set it up and enter a code, the database gives them no role in that workspace and the app sends them to set it up. Off by default. Recovery codes not offered (Supabase's feature is experimental) |
 | Session cookies refreshed server-side; signed-out users redirected | Implemented |
 

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { TestDb, superuser, user } from "@glio/db/test-harness";
+import { asServer, TestDb, superuser, user } from "@glio/db/test-harness";
 import type { SqlExecutor } from "@glio/sync";
 import { type MailMessage, type Mailer, MailError, type PendingItem, notifyPendingApprovals } from "../src/index.ts";
 
@@ -48,14 +48,14 @@ beforeAll(async () => {
   otherWs = (await db.as(user(outsider), (q) => q("select public.create_workspace('Test Agency M', 'agency') as id")))[0]!.id;
   await db.as(user(owner), async (q) => {
     client = (await q("insert into clients (workspace_id, name) values ($1, 'Test Client N1') returning id", [ws]))[0]!.id;
-    account = (await q("insert into ad_accounts (workspace_id, client_id, platform, external_id, currency) values ($1, $2, 'tiktok', 'n-1', 'SAR') returning id", [ws, client]))[0]!.id;
+    account = (await asServer(q,"insert into ad_accounts (workspace_id, client_id, platform, external_id, currency) values ($1, $2, 'tiktok', 'n-1', 'SAR') returning id", [ws, client]))[0]!.id;
     for (const [u, role, cid] of [[manager, "manager", null], [analyst, "analyst", null], [viewer, "client_viewer", client]]) {
       await q("insert into memberships (workspace_id, user_id, role, client_id) values ($1, $2, $3, $4)", [ws, u, role, cid]);
     }
   });
   await db.as(user(outsider), async (q) => {
     otherClient = (await q("insert into clients (workspace_id, name) values ($1, 'Test Client M1') returning id", [otherWs]))[0]!.id;
-    otherAccount = (await q("insert into ad_accounts (workspace_id, client_id, platform, external_id, currency) values ($1, $2, 'tiktok', 'm-1', 'SAR') returning id", [otherWs, otherClient]))[0]!.id;
+    otherAccount = (await asServer(q,"insert into ad_accounts (workspace_id, client_id, platform, external_id, currency) values ($1, $2, 'tiktok', 'm-1', 'SAR') returning id", [otherWs, otherClient]))[0]!.id;
   });
 });
 

@@ -75,6 +75,8 @@ export default async function TeamPage({
       {q.e === "ws_confirm" && <p className="notice error" role="alert">{t.deleteWsConfirmError}</p>}
       {q.e === "ws_delete" && <p className="notice error" role="alert">{t.deleteWsError} {q.code && <code className="num">({q.code})</code>}</p>}
       {q.e === "invite_input" && <p className="notice error" role="alert">{t.inviteInputError}</p>}
+      {q.e === "invite_daily_limit" && <p className="notice error" role="alert">{t.inviteDailyLimit}</p>}
+      {q.e === "invite_too_soon" && <p className="notice error" role="alert">{t.inviteTooSoon}</p>}
       {q.e === "invite" && (
         <p className="notice error" role="alert">{t.inviteError} {q.code && ERROR_HINTS[q.code] ? ERROR_HINTS[q.code]![lang] : null} {q.code && <code className="num">({q.code})</code>}</p>
       )}

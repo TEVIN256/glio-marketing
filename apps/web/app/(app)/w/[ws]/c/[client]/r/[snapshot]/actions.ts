@@ -55,7 +55,10 @@ export async function revokeShareLink(formData: FormData) {
   const page = `/w/${ws}/c/${client}/r/${snapshot}`;
   const access = await clientAccess(ws, client);
   if (!access.canManage || !UUID.test(id)) redirect(`${page}?e=forbidden#share`);
-  await access.supabase.from("report_shares").update({ revoked_at: new Date().toISOString() }).eq("id", id).eq("client_id", client).is("revoked_at", null);
+  const { data: revoked } = await access.supabase.from("report_shares").update({ revoked_at: new Date().toISOString() })
+    .eq("id", id).eq("client_id", client).is("revoked_at", null).select("id");
+  // Record only a link that was actually revoked (a stale or forged id changes nothing).
+  if (!revoked?.length) redirect(`${page}#share`);
   await access.supabase.from("audit_log").insert({
     workspace_id: ws, actor_kind: "user", actor_user_id: access.user.id, action: "report.share_revoked", entity_type: "report_share", entity_id: id,
   });

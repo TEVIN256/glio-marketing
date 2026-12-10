@@ -38,9 +38,6 @@ beforeAll(async () => {
   await db.as(user(alice), async (q) => {
     clientA1 = (await one(q, "insert into clients (workspace_id, name) values ($1, 'Test Client A1') returning id", [wsA])).id;
     clientA2 = (await one(q, "insert into clients (workspace_id, name) values ($1, 'Test Client A2') returning id", [wsA])).id;
-    for (const [cid, ext] of [[clientA1, "tt-a1"], [clientA2, "tt-a2"]]) {
-      await q("insert into ad_accounts (workspace_id, client_id, platform, external_id) values ($1, $2, 'tiktok', $3)", [wsA, cid, ext]);
-    }
     await q("insert into memberships (workspace_id, user_id, role, client_id) values ($1, $2, 'client_viewer', $3)", [wsA, carol, clientA1]);
     await q("insert into approval_requests (workspace_id, client_id, kind, requested_by) values ($1, $2, 'campaign.launch', $3)", [wsA, clientA1, alice]);
     for (const cid of [clientA1, clientA2]) {
@@ -58,7 +55,6 @@ beforeAll(async () => {
 
   await db.as(user(bob), async (q) => {
     clientB1 = (await one(q, "insert into clients (workspace_id, name) values ($1, 'Test Client B1') returning id", [wsB])).id;
-    await q("insert into ad_accounts (workspace_id, client_id, platform, external_id) values ($1, $2, 'tiktok', 'tt-b1')", [wsB, clientB1]);
     await q("insert into approval_requests (workspace_id, client_id, kind, requested_by) values ($1, $2, 'campaign.launch', $3)", [wsB, clientB1, bob]);
     await q("insert into client_economics (workspace_id, client_id, gross_margin_pct) values ($1, $2, 35)", [wsB, clientB1]);
     await q("insert into report_schedules (workspace_id, client_id, frequency, recipients) values ($1, $2, 'weekly', '{reports-b@example.test}')", [wsB, clientB1]);
@@ -70,6 +66,12 @@ beforeAll(async () => {
     await q("insert into notification_settings (workspace_id, user_id, approvals_email) values ($1, $2, false)", [wsB, bob]);
     await q("insert into invitations (workspace_id, email, role, token_hash, invited_by) values ($1, 'seed-b@example.test', 'manager', repeat('2', 64), $2)", [wsB, bob]);
   });
+  // Ad accounts are created by the server only (ADR-076).
+  await db.as(superuser, async (q) => {
+    for (const [ws, cid, ext] of [[wsA, clientA1, "tt-a1"], [wsA, clientA2, "tt-a2"], [wsB, clientB1, "tt-b1"]]) {
+      await q("insert into ad_accounts (workspace_id, client_id, platform, external_id) values ($1, $2, 'tiktok', $3)", [ws, cid, ext]);
+    }
+  }, true);
 
   // Credentials, sync runs, raw payloads and metrics are written by the server only.
   await db.as(service, async (q) => {
@@ -208,12 +210,11 @@ describe("cross-workspace isolation (M1 gate)", () => {
       db.as(user(alice), (q) =>
         q("insert into ad_accounts (workspace_id, client_id, platform, external_id) values ($1, $2, 'tiktok', 'x')", [wsB, clientB1]),
       ),
-    ).rejects.toThrow(/row-level security/);
+    ).rejects.toThrow(/permission denied/); // users never write ad accounts directly (ADR-076)
 
     const updated = await db.as(user(alice), (q) => q("update clients set name = 'Hacked' where id = $1 returning id", [clientB1]));
-    const deleted = await db.as(user(alice), (q) => q("delete from ad_accounts where workspace_id = $1 returning id", [wsB]));
     expect(updated).toEqual([]);
-    expect(deleted).toEqual([]);
+    await expect(db.as(user(alice), (q) => q("delete from ad_accounts where workspace_id = $1 returning id", [wsB]))).rejects.toThrow(/permission denied/);
 
     const name = await db.as(superuser, (q) => one(q, "select name from clients where id = $1", [clientB1]));
     expect(name.name).toBe("Test Client B1");
@@ -224,9 +225,9 @@ describe("cross-workspace isolation (M1 gate)", () => {
       db.as(user(alice), (q) => q("insert into memberships (workspace_id, user_id, role) values ($1, $2, 'owner')", [wsB, alice])),
     ).rejects.toThrow(/row-level security/);
 
-    // Composite foreign key: an A ad account can never reference a B client.
+    // Composite foreign key: an A ad account can never reference a B client (not even from the server).
     await expect(
-      db.as(user(alice), (q) =>
+      db.as(superuser, (q) =>
         q("insert into ad_accounts (workspace_id, client_id, platform, external_id) values ($1, $2, 'tiktok', 'y')", [wsA, clientB1]),
       ),
     ).rejects.toThrow(/foreign key/);
@@ -738,5 +739,118 @@ describe("daily alerts (0029, ADR-063; stores 0030, ADR-064)", () => {
       .toEqual([{ alerts_whatsapp: false, whatsapp_number: null }]);
     await db.as(user(alice), (q) => q("delete from memberships where workspace_id = $1 and user_id = $2", [ws3, frank]));
     expect(await db.as(superuser, (q) => q("select 1 from notification_settings where workspace_id = $1 and user_id = $2", [ws3, frank]))).toEqual([]);
+  });
+});
+
+describe("security hardening (migration 0039, ADR-076)", () => {
+  const no = false; // run, then roll back
+
+  it("is invite-only: a new person can't create a workspace; an existing owner still can", async () => {
+    await db.as(superuser, (q) => q("update platform_config set open_signup = false"));
+    try {
+      const newcomer = await db.createUser("signup-0039@example.test");
+      await expect(db.as(user(newcomer), (q) => q("select public.create_workspace('Test Agency New', 'agency')"), no)).rejects.toThrow(/invite-only/);
+      await db.as(user(alice), (q) => q("select public.create_workspace('Test Agency A2', 'agency')"), no);
+      await expect(db.as(user(alice), (q) => q("select * from platform_config"), no)).rejects.toThrow(/permission denied/);
+    } finally {
+      await db.as(superuser, (q) => q("update platform_config set open_signup = true"));
+    }
+  });
+
+  it("the audit log takes only the app's own entries, as yourself, dated now, of a sane size", async () => {
+    const ins = (actor: string, action: string, extra = "") => db.as(user(actor), (q) => q(
+      `insert into audit_log (workspace_id, actor_kind, actor_user_id, action${extra ? ", created_at" : ""}) values ($1, 'user', $2, $3${extra ? ", $4" : ""})`,
+      extra ? [wsA, actor, action, extra] : [wsA, actor, action]), no);
+    await ins(carol, "client.viewed");
+    await expect(ins(carol, "approval.approved")).rejects.toThrow(/row-level security/);
+    await expect(ins(carol, "member.invited")).rejects.toThrow(/row-level security/);
+    await ins(alice, "member.invited");
+    await expect(ins(alice, "client.deleted")).rejects.toThrow(/row-level security/);
+    await expect(ins(alice, "client.viewed", "2026-01-01T00:00:00Z")).rejects.toThrow(/row-level security/);
+    await expect(db.as(user(alice), (q) => q(
+      "insert into audit_log (workspace_id, actor_kind, actor_user_id, action, metadata) values ($1, 'user', $2, 'client.viewed', jsonb_build_object('x', repeat(md5(random()::text), 1000)))",
+      [wsA, alice]), no)).rejects.toThrow(/row-level security/);
+  });
+
+  it("no direct deletes of clients or workspaces, no direct ad account writes; a client can only be renamed", async () => {
+    await expect(db.as(user(alice), (q) => q("delete from clients where id = $1", [clientA2]), no)).rejects.toThrow(/permission denied/);
+    await expect(db.as(user(alice), (q) => q("delete from workspaces where id = $1", [wsA]), no)).rejects.toThrow(/permission denied/);
+    await expect(db.as(user(alice), (q) => q("update ad_accounts set external_id = 'other' where workspace_id = $1", [wsA]), no)).rejects.toThrow(/permission denied/);
+    await expect(db.as(user(alice), (q) => q("update clients set workspace_id = $2 where id = $1", [clientA2, wsB]), no)).rejects.toThrow(/permission denied/);
+    expect(await db.as(user(alice), (q) => q("update clients set name = 'Test Client A2b' where id = $1 returning id", [clientA2]), no)).toHaveLength(1);
+  });
+
+  it("owners can't add, demote or remove another owner directly, or move a seat to someone else", async () => {
+    const coOwner = await db.createUser("co-owner-a@example.test");
+    const stranger = await db.createUser("stranger-a@example.test");
+    await db.as(superuser, (q) => q("insert into memberships (workspace_id, user_id, role) values ($1, $2, 'owner')", [wsA, coOwner]));
+    try {
+      expect(await db.as(user(alice), (q) => q("update memberships set role = 'analyst' where workspace_id = $1 and user_id = $2 returning 1", [wsA, coOwner]), no)).toEqual([]);
+      expect(await db.as(user(alice), (q) => q("delete from memberships where workspace_id = $1 and user_id = $2 returning 1", [wsA, coOwner]), no)).toEqual([]);
+      await expect(db.as(user(alice), (q) => q("insert into memberships (workspace_id, user_id, role) values ($1, $2, 'owner')", [wsA, stranger]), no))
+        .rejects.toThrow(/row-level security/);
+      await expect(db.as(user(alice), (q) => q("update memberships set role = 'owner' where workspace_id = $1 and user_id = $2", [wsA, carol]), no))
+        .rejects.toThrow(/row-level security/);
+      await expect(db.as(user(alice), (q) => q("update memberships set user_id = $3 where workspace_id = $1 and user_id = $2", [wsA, carol, stranger]), no))
+        .rejects.toThrow(/permission denied/);
+    } finally {
+      await db.as(superuser, (q) => q("delete from memberships where workspace_id = $1 and user_id = $2", [wsA, coOwner]));
+    }
+  });
+
+  it("the WhatsApp test limit can't be reset by deleting and re-adding your settings", async () => {
+    await expect(db.as(user(alice), (q) => q("delete from notification_settings where user_id = $1", [alice]), no)).rejects.toThrow(/permission denied/);
+    const dave = await db.createUser("dave-ns@example.test");
+    await db.as(superuser, (q) => q("insert into memberships (workspace_id, user_id, role) values ($1, $2, 'manager')", [wsB, dave]));
+    await expect(db.as(user(dave), (q) => q(
+      "insert into notification_settings (workspace_id, user_id, whatsapp_test_at) values ($1, $2, null)", [wsB, dave]), no)).rejects.toThrow(/permission denied/);
+    // The app's own save (an upsert of the allowed columns) still works, new row or existing.
+    const save = `insert into notification_settings (workspace_id, user_id, approvals_email, alerts_email, alerts_whatsapp, whatsapp_number, updated_at)
+      values ($1, $2, true, false, false, null, now())
+      on conflict (workspace_id, user_id) do update set approvals_email = excluded.approvals_email, alerts_email = excluded.alerts_email,
+        alerts_whatsapp = excluded.alerts_whatsapp, whatsapp_number = excluded.whatsapp_number, updated_at = excluded.updated_at`;
+    await db.as(user(dave), (q) => q(save, [wsB, dave]), no);
+    await db.as(user(alice), (q) => q(save, [wsA, alice]), no);
+    await db.as(superuser, (q) => q("delete from memberships where workspace_id = $1 and user_id = $2", [wsB, dave]));
+  });
+
+  it("share links and invitations can be revoked but never revived", async () => {
+    await db.as(user(alice), async (q) => {
+      const [inv] = await q("update invitations set revoked_at = now() where workspace_id = $1 and email = 'seed-a@example.test' returning id", [wsA]);
+      expect(inv).toBeDefined();
+      expect(await q("update invitations set revoked_at = null where id = $1 returning id", [inv!.id])).toEqual([]);
+    }, no);
+    await expect(db.as(user(alice), (q) => q("update invitations set revoked_at = null where workspace_id = $1", [wsA]), no))
+      .rejects.toThrow(/row-level security/);
+  });
+
+  it("a user's approval request must expire within 7 days, be dated now and carry no decision", async () => {
+    const ins = (extra: string) => db.as(user(alice), (q) => q(
+      `insert into approval_requests (workspace_id, client_id, kind, requested_by${extra ? ", " + extra.split("=")[0] : ""})
+       values ($1, $2, 'campaign.launch', $3${extra ? ", " + extra.split("=")[1] : ""})`, [wsA, clientA1, alice]), no);
+    await ins("");
+    await expect(ins("expires_at=null")).rejects.toThrow(/row-level security/);
+    await expect(ins("expires_at=now() + interval '30 days'")).rejects.toThrow(/row-level security/);
+    await expect(ins("created_at=now() - interval '30 days'")).rejects.toThrow(/row-level security/);
+    await expect(ins("decision_note='approved by the owner'")).rejects.toThrow(/row-level security/);
+  });
+
+  it("'changed by' is the signed-in person, whatever the request says", async () => {
+    const [r] = await db.as(user(alice), (q) => q(
+      "update report_schedules set recipients = '{reports-a2@example.test}', updated_by = $2 where client_id = $1 returning updated_by", [clientA1, bob]), no);
+    expect(r!.updated_by).toBe(alice);
+    const [o] = await db.as(user(alice), (q) => q("update client_onboarding set started_by = $2 where client_id = $1 returning started_by", [clientA1, bob]), no);
+    expect(o!.started_by).not.toBe(bob);
+  });
+
+  it("only a confirmed email can accept an invitation", async () => {
+    const unconfirmed = await db.createUser("unconfirmed-invitee@example.test");
+    await db.as(superuser, (q) => q("update auth.users set email_confirmed_at = null where id = $1", [unconfirmed]));
+    const hash = "0".repeat(60) + "0039";
+    await db.as(user(alice), (q) => q(
+      "insert into invitations (workspace_id, email, role, token_hash, invited_by) values ($1, 'unconfirmed-invitee@example.test', 'analyst', $2, $3)", [wsA, hash, alice]));
+    await expect(db.as(user(unconfirmed), (q) => q("select public.accept_invitation($1)", [hash]), no)).rejects.toThrow(/different email/);
+    await db.as(superuser, (q) => q("update auth.users set email_confirmed_at = now() where id = $1", [unconfirmed]));
+    await db.as(user(unconfirmed), (q) => q("select public.accept_invitation($1)", [hash]), no);
   });
 });

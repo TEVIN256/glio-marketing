@@ -57,7 +57,10 @@ export const fmtX100 = (v?: number | null) => (v === undefined || v === null || 
  * reader's language from the stored evidence (numbers from platform data);
  * human proposals show the reason the person typed.
  */
-export function describeReason(r: { reason: string | null; payload: Record<string, unknown> | null }, lang: Lang, t: Dict): string | null {
+export function describeReason(r: { reason: string | null; payload: Record<string, unknown> | null; requested_by_agent: string | null }, lang: Lang, t: Dict): string | null {
+  // Only GLIO's own suggestions carry trusted evidence. A person could put an
+  // "evidence" object in a request they file directly; show their text instead.
+  if (!isSuggestion(r)) return r.reason;
   const e = r.payload?.evidence as EvidenceLike | undefined;
   if (!e?.rule || !e.currency || !e.window || !e.spend_minor) return r.reason;
   const m = (v?: string) => (v ? formatMoney(BigInt(v), e.currency!, lang, "latn") : "");

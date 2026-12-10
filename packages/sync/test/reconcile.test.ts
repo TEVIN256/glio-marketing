@@ -48,11 +48,11 @@ beforeAll(async () => {
   wsId = (await db.as(user(owner), async (q) => (await q("select public.create_workspace('Test Agency Recon', 'agency') as id"))[0]!)).id;
   await db.as(user(owner), async (q) => {
     clientId = (await q("insert into clients (workspace_id, name) values ($1, 'Test Client R1') returning id", [wsId]))[0]!.id;
-    accountId = (await q(
+  });
+  accountId = (await exec.query(
       "insert into ad_accounts (workspace_id, client_id, platform, external_id, currency) values ($1, $2, 'tiktok', 'test-advertiser-1', 'SAR') returning id",
       [wsId, clientId],
     ))[0]!.id;
-  });
   await secrets.put("secret://test/recon", TOKEN);
   await exec.query("insert into ad_account_credentials (ad_account_id, workspace_id, secret_ref) values ($1, $2, 'secret://test/recon')", [accountId, wsId]);
   const sync = await runSync(

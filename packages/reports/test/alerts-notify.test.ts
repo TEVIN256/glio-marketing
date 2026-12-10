@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { TestDb, user } from "@glio/db/test-harness";
+import { asServer, TestDb, user } from "@glio/db/test-harness";
 import type { SqlExecutor } from "@glio/sync";
 import { type AlertItem, type MailMessage, type Mailer, type WhatsAppMessage, type WhatsAppSender, notifyClientAlerts } from "../src/index.ts";
 
@@ -41,7 +41,7 @@ beforeAll(async () => {
   ws = (await db.as(user(owner), (q) => q("select public.create_workspace('Test Agency AN', 'agency') as id")))[0]!.id;
   await db.as(user(owner), async (q) => {
     client = (await q("insert into clients (workspace_id, name) values ($1, 'Test Client AN1') returning id", [ws]))[0]!.id;
-    acct = (await q("insert into ad_accounts (workspace_id, client_id, platform, external_id, name) values ($1, $2, 'tiktok', 'an-1', 'Test Account AN') returning id", [ws, client]))[0]!.id;
+    acct = (await asServer(q,"insert into ad_accounts (workspace_id, client_id, platform, external_id, name) values ($1, $2, 'tiktok', 'an-1', 'Test Account AN') returning id", [ws, client]))[0]!.id;
     await q("insert into memberships (workspace_id, user_id, role) values ($1, $2, 'manager'), ($1, $3, 'analyst')", [ws, manager, analyst]);
   });
 });

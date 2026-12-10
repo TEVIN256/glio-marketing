@@ -136,16 +136,8 @@ export async function executeApproval(
       const next = BigInt(String(row.payload.budget_minor));
       if (before.budgetMinor === null) throw new ApprovalError("BUDGET_NOT_DAILY", "Campaign has no daily budget to change");
       assertBudgetUnchanged(row, before.budgetMinor);
-      const [g] = await deps.db.query(
-        "select max_daily_budget_minor::text as max, max_budget_increase_pct as pct from public.client_guardrails where client_id = $1",
-        [row.client_id],
-      );
-      if (g?.max && next > BigInt(g.max)) throw new ApprovalError("GUARDRAIL_MAX_DAILY_BUDGET", "Above the client's maximum daily budget");
-      const pct = BigInt(g?.pct ?? 50);
-      const current = BigInt(before.budgetMinor);
-      if (!row.undo_of && next > current && (next - current) * 100n > current * pct) {
-        throw new ApprovalError("GUARDRAIL_MAX_INCREASE", "Above the client's maximum budget increase per change");
-      }
+      await assertUndoStillApplies(deps.db, row, before.budgetMinor);
+      await checkBudgetGuardrails(deps.db, row, BigInt(before.budgetMinor), next);
       await writer.setDailyBudget(target, String(next));
     } else {
       await writer.setStatus(target, row.kind === "campaign.pause" ? "DISABLE" : "ENABLE");
@@ -174,7 +166,6 @@ export async function executeApproval(
   }
 }
 
-/** The client's budget guardrails for a change from `current` to `next` (undo restores, so it skips the increase cap). */
 /**
  * A GLIO suggestion was worked out from the budget at the time; if the budget (or, for an ad group, a scheduled change)
  * is different when it is approved, someone changed it in the platform since. Executing would undo their change
@@ -190,15 +181,50 @@ function assertBudgetUnchanged(row: Record<string, any>, current: string, schedu
   }
 }
 
-async function checkBudgetGuardrails(db: SqlExecutor, clientId: string, current: bigint, next: bigint, isUndo: boolean) {
+/**
+ * Undo restores the budget from before an earlier change. If the budget is no longer the one that change set
+ * (someone changed it in the platform since), restoring would silently overwrite their change: refused (ADR-076).
+ */
+async function assertUndoStillApplies(db: SqlExecutor, row: Record<string, any>, current: string) {
+  if (!row.undo_of) return;
+  const [orig] = await db.query("select after_state->>'budgetMinor' as after from public.approval_requests where id = $1", [row.undo_of]);
+  if (typeof orig?.after === "string" && orig.after !== current) {
+    throw new ApprovalError("BUDGET_CHANGED", "The budget was changed in the platform after this change; undoing it would overwrite that");
+  }
+}
+
+/** Hours over which raises to one campaign or ad group add up against the increase cap (ADR-076). */
+export const INCREASE_WINDOW_HOURS = 24;
+
+/**
+ * The client's budget guardrails for a change from `current` to `next`: the maximum daily budget, and the maximum
+ * increase both per change and in total over the last 24 hours (measured from the budget before the first change
+ * GLIO made to it in that time), so repeated approved raises can't add up past the cap. Undo restores an earlier
+ * budget, so it skips the increase caps.
+ */
+async function checkBudgetGuardrails(db: SqlExecutor, row: Record<string, any>, current: bigint, next: bigint) {
   const [g] = await db.query(
     "select max_daily_budget_minor::text as max, max_budget_increase_pct as pct from public.client_guardrails where client_id = $1",
-    [clientId],
+    [row.client_id],
   );
   if (g?.max && next > BigInt(g.max)) throw new ApprovalError("GUARDRAIL_MAX_DAILY_BUDGET", "Above the client's maximum daily budget");
+  if (row.undo_of || next <= current) return;
   const pct = BigInt(g?.pct ?? 50);
-  if (!isUndo && next > current && (next - current) * 100n > current * pct) {
+  if ((next - current) * 100n > current * pct) {
     throw new ApprovalError("GUARDRAIL_MAX_INCREASE", "Above the client's maximum budget increase per change");
+  }
+  const [first] = await db.query(
+    `select before_state->>'budgetMinor' as budget from public.approval_requests
+     where ad_account_id = $1 and target_id = $2 and kind = $3 and id <> $4 and executed_at is not null
+       and status in ('executed', 'undone') and executed_at > now() - make_interval(hours => $5)
+     order by executed_at asc limit 1`,
+    [row.ad_account_id, row.target_id, row.kind, row.id, INCREASE_WINDOW_HOURS],
+  );
+  if (typeof first?.budget === "string" && /^\d+$/.test(first.budget)) {
+    const base = BigInt(first.budget);
+    if (base > 0n && next > base && (next - base) * 100n > base * pct) {
+      throw new ApprovalError("GUARDRAIL_MAX_INCREASE_24H", "Above the client's maximum budget increase over 24 hours");
+    }
   }
 }
 
@@ -235,7 +261,7 @@ async function executeAdGroupBudget(
     if (before.budgetMinor === null) throw new ApprovalError("BUDGET_NOT_DAILY", "The ad group has no daily budget to change");
     assertBudgetUnchanged(row, before.budgetMinor, before.scheduledBudgetMinor);
     const next = BigInt(String(row.payload.budget_minor));
-    await checkBudgetGuardrails(deps.db, row.client_id, BigInt(before.budgetMinor), next, Boolean(row.undo_of));
+    await checkBudgetGuardrails(deps.db, row, BigInt(before.budgetMinor), next);
     await writer.scheduleAdGroupDailyBudget(target, row.target_id, String(next));
     const after: AdGroupState = writer instanceof DemoCampaignWriter ? { ...before, scheduledBudgetMinor: String(next) } : await find();
     await deps.db.transaction(async (q) => {
@@ -260,6 +286,9 @@ async function executeAdGroupBudget(
   }
 }
 
+/** Changes older than this can't be undone (the screen offers undo only within it; enforced here too, ADR-076). */
+export const UNDO_WINDOW_DAYS = 30;
+
 /** Undo an executed change by restoring its saved before-state (decided and executed as `userId`). */
 export async function undoApproval(
   deps: ExecutorDeps,
@@ -272,6 +301,9 @@ export async function undoApproval(
   );
   if (!orig) throw new ApprovalError("APPROVAL_NOT_FOUND", "Approval request not found");
   if (orig.status !== "executed") throw new ApprovalError("UNDO_NOT_EXECUTED", `Only executed changes can be undone (this one is ${orig.status})`);
+  if (!orig.executed_at || Date.now() - new Date(orig.executed_at).getTime() > UNDO_WINDOW_DAYS * 86_400_000) {
+    throw new ApprovalError("UNDO_TOO_OLD", `Only changes from the last ${UNDO_WINDOW_DAYS} days can be undone`);
+  }
   const before = orig.before_state as CampaignState | null;
   let kind: string;
   let payload: Record<string, string> = {};

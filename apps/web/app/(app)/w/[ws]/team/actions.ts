@@ -10,6 +10,7 @@ import { INVITE_LINK_COOKIE, newInviteToken } from "@/lib/invite-token";
 import { requireUser } from "@/lib/supabase/server";
 import { TikTokConnector } from "@glio/connectors";
 import { VaultSecretStore, deleteWorkspaceData } from "@glio/sync";
+import { checkInviteLimit } from "@/lib/send-limits";
 import { serverDb } from "@/lib/server-db";
 
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -39,6 +40,8 @@ export async function inviteMember(formData: FormData) {
   const role = parseRole(formData.get("role"));
   if (valid.length !== 1 || !role) redirect(`${page}?e=invite_input`);
   const email = valid[0]!;
+  const limit = await checkInviteLimit(serverDb(), ws, email);
+  if (limit !== "ok") redirect(`${page}?e=${limit}`);
 
   const { token, hash } = newInviteToken();
   // A new invite to the same email replaces an open one.
@@ -85,7 +88,9 @@ export async function revokeInvite(formData: FormData) {
   const id = String(formData.get("id"));
   const { supabase, user } = await ownerOf(ws);
   if (!UUID.test(id)) redirect(`/w/${ws}/team`);
-  await supabase.from("invitations").update({ revoked_at: new Date().toISOString() }).eq("id", id).eq("workspace_id", ws).is("accepted_at", null);
+  const { data: revoked } = await supabase.from("invitations").update({ revoked_at: new Date().toISOString() })
+    .eq("id", id).eq("workspace_id", ws).is("accepted_at", null).is("revoked_at", null).select("id");
+  if (!revoked?.length) redirect(`/w/${ws}/team`);
   await supabase.from("audit_log").insert({
     workspace_id: ws, actor_kind: "user", actor_user_id: user.id, action: "member.invite_revoked", entity_type: "invitation", entity_id: id,
   });

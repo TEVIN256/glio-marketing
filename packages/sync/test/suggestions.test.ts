@@ -25,7 +25,7 @@ const deps = () => ({ db: exec, secrets });
 async function demoClient(name: string): Promise<{ client: string; account: string }> {
   ws = (await db.as(user(owner), (q) => q("select public.create_workspace($1, 'agency') as id", [`Test Agency ${name}`])))[0]!.id;
   const [c] = await db.as(user(owner), (q) => q("insert into clients (workspace_id, name) values ($1, $2) returning id", [ws, name]));
-  const [a] = await db.as(user(owner), (q) => q(
+  const [a] = await db.as({ kind: "service" }, (q) => q(
     "insert into ad_accounts (workspace_id, client_id, platform, external_id, currency, status) values ($1, $2, 'tiktok', $3, 'SAR', 'active') returning id",
     [ws, c!.id, DEMO_EXTERNAL_ID]));
   await exec.query("insert into ad_account_credentials (ad_account_id, workspace_id, secret_ref) values ($1, $2, 'demo://synthetic')", [a!.id, ws]);

@@ -74,13 +74,13 @@ beforeAll(async () => {
   await db.as(user(owner), async (q) => {
     clientId = (await q("insert into clients (workspace_id, name) values ($1, 'Test Client S1') returning id", [wsId]))[0]!.id;
     otherClientId = (await q("insert into clients (workspace_id, name) values ($1, 'Test Client S2') returning id", [wsId]))[0]!.id;
-    accountId = (await q(
+    await q("insert into memberships (workspace_id, user_id, role, client_id) values ($1, $2, 'client_viewer', $3)", [wsId, viewerOther, otherClientId]);
+  });
+  accountId = (await exec.query(
       `insert into ad_accounts (workspace_id, client_id, platform, external_id, currency, status)
        values ($1, $2, 'tiktok', 'test-advertiser-1', 'SAR', 'active') returning id`,
       [wsId, clientId],
     ))[0]!.id;
-    await q("insert into memberships (workspace_id, user_id, role, client_id) values ($1, $2, 'client_viewer', $3)", [wsId, viewerOther, otherClientId]);
-  });
   const ref = `secret://test/${accountId}`;
   await secrets.put(ref, TOKEN);
   await exec.query("insert into ad_account_credentials (ad_account_id, workspace_id, secret_ref) values ($1, $2, $3)", [accountId, wsId, ref]);
@@ -246,7 +246,7 @@ describe("raw payloads are immutable", () => {
   });
 
   it("deleting the ad account (e.g. a data deletion request) removes its data through the cascade", async () => {
-    const extra = (await db.as(user(owner), (q) =>
+    const extra = (await db.as(service, (q) =>
       q(`insert into ad_accounts (workspace_id, client_id, platform, external_id, currency) values ($1, $2, 'tiktok', 'test-advertiser-2', 'SAR') returning id`, [wsId, clientId]),
     ))[0]!.id;
     const ref = `secret://test/${extra}`;
@@ -255,7 +255,7 @@ describe("raw payloads are immutable", () => {
     const r = await runSync({ db: exec, connector: connector(), secrets, retry: noSleep }, { adAccountId: extra, kind: "manual", ...WINDOW });
     expect(r.status).toBe("succeeded");
 
-    await db.as(user(owner), (q) => q("delete from ad_accounts where id = $1", [extra]));
+    await exec.query("delete from ad_accounts where id = $1", [extra]); // the server does it (ADR-076)
     const left = await exec.query(
       `select (select count(*) from metric_daily where ad_account_id = $1)::int as m,
               (select count(*) from raw_platform_payloads where ad_account_id = $1)::int as r,

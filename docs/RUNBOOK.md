@@ -58,7 +58,7 @@ Open http://localhost:3000. `/` is the public company website (with `/privacy` a
 - Function region: Frankfurt (`fra1`), next to the Supabase database.
 - Environment variables (Production): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (Config), `GLIO_DEMO_MODE=1` (Config), `DATABASE_URL` (Secret, Supabase **transaction pooler**, port 6543). Changing a variable needs a redeploy.
 - Supabase Auth: Site URL `https://glio-marketing.vercel.app`; redirect URL `https://glio-marketing.vercel.app/auth/callback`.
-- **Diagnostics:** signed-in workspace owners can open `/diagnostics` to check `DATABASE_URL` from inside Vercel (user, host, port, password length and character classes, live connection test). It never shows secret values.
+- **Diagnostics:** since ADR-076 only operators can open `/diagnostics`: set `GLIO_OPERATOR_EMAILS` in Vercel (Config, Production) to your sign-in email(s), comma-separated, then redeploy; everyone else gets a 404. Operators can open `/diagnostics` to check `DATABASE_URL` from inside Vercel (user, host, port, password length and character classes, live connection test). It never shows secret values.
 - **Lesson from setup:** use the **Transaction pooler** string (port 6543) and a letters-and-digits password. `28P01` means wrong password; "client password must be a string" means the password part is missing. After editing a variable, delete-and-recreate if the old value persists, then redeploy.
 - First end-to-end report on production: 2026-11-18 (synthetic demo data), reconciliation "ok".
 - The Vercel "Supabase" integration is deliberately not used: the app connects to our own Frankfurt project with the migrations in this repo.
@@ -720,6 +720,28 @@ select
   (select count(*) from pg_policies where schemaname = 'public' and tablename = 'client_alert_deliveries')                   as delivery_policies, -- expect 2
   (select count(*) from pg_policies where schemaname = 'public')                                                           as policies;  -- expect 104
 ```
+
+### Diagnostic for 20261211000004_security_hardening
+
+```sql
+select
+  (select open_signup from public.platform_config)                                                     as open_signup,     -- expect false
+  (select relrowsecurity from pg_class where oid = 'public.platform_config'::regclass)                 as config_rls_on,   -- expect true
+  has_table_privilege('authenticated', 'public.platform_config', 'select')                              as users_read_config, -- expect false
+  has_table_privilege('authenticated', 'public.ad_accounts', 'insert')
+    or has_table_privilege('authenticated', 'public.ad_accounts', 'delete')                             as users_write_ad_accounts, -- expect false
+  has_table_privilege('authenticated', 'public.clients', 'delete')
+    or has_table_privilege('authenticated', 'public.workspaces', 'delete')                              as users_delete_clients_or_ws, -- expect false
+  (select count(*) from pg_trigger where tgname like '%\_stamp' and not tgisinternal)                    as stamp_triggers,  -- expect 7
+  (select count(*) from pg_policies where schemaname = 'public')                                         as policies;        -- expect 99
+```
+
+**Invite-only (ADR-076).** New people join through an invitation from an existing owner (Team page): the invite link
+leads to sign-up with that email. To let anyone sign up and create a workspace again, run in the SQL editor
+`update public.platform_config set open_signup = true, updated_at = now();` (and `false` to close it again).
+Send limits: 20 invites per workspace a day (same email again after 10 minutes); "Send report now" once per client
+every 10 minutes and 200 manual report emails per workspace a day. Approvals: a budget can rise at most the
+client's per-change limit (default 50%) in total within 24 hours; undo works for 30 days.
 
 ## Migration log
 

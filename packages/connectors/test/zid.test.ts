@@ -83,6 +83,28 @@ describe("Zid store and orders", () => {
     expect(utcOffsetFor("Asia/Riyadh", "2026-06-01")).toBe("+0300");
     expect(utcOffsetFor("UTC", "2026-06-01")).toBe("+0000");
   });
+
+  it("refuses an order without an id rather than merging it with others", () => {
+    expect(() => redactOrder({ ...zidOrder(1), id: undefined })).toThrow(PlatformError);
+    expect(() => redactOrder({ ...zidOrder(1), id: "" })).toThrow(/without an id/);
+    expect(redactOrder({ ...zidOrder(1), id: 12 }).id).toBe("12");
+  });
+
+  it("gives every call a time limit; a call that times out is a retryable network error", async () => {
+    const signals: Array<AbortSignal | undefined> = [];
+    const fetch: FetchLike = async (url, init) => {
+      signals.push(init?.signal);
+      return url.includes("/oauth/") ? { status: 200, json: async () => ({ authorization: "a", access_token: "m", refresh_token: "r" }) }
+        : { status: 200, json: async () => ({ store: { id: 1 } }) };
+    };
+    const c = new ZidConnector({ fetch });
+    await c.refresh({ clientId: "1", clientSecret: "s", redirectUri: "u", refreshToken: "r" });
+    await c.getStore(tokens); // store + localization
+    expect(signals).toHaveLength(3);
+    for (const s of signals) expect(s).toBeInstanceOf(AbortSignal);
+    const stuck: FetchLike = async () => { throw new DOMException("The operation was aborted due to timeout", "TimeoutError"); };
+    await expect(new ZidConnector({ fetch: stuck }).ordersForDay(tokens, "2026-01-01", "+0300")).rejects.toMatchObject({ code: "ZID_NETWORK", retryable: true });
+  });
 });
 
 describe("Zid error codes say what to fix", () => {

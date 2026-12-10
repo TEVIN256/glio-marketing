@@ -464,4 +464,9 @@ Safety limits, cooldowns, expiry and approval are unchanged. These suggestions c
 - *Token outages.* Salla's token endpoint answering 429 or 5xx is SALLA_TOKEN_UNAVAILABLE, not SALLA_TOKEN_FAILED: the store keeps its status and the next daily run tries again. Still never retried at once (single-use refresh tokens); if Salla had in fact used the token, the next try is refused and the store is then marked for reconnecting, as it would have been anyway.
 - *Time limits.* Every Salla call gives up after 15 s, so one stuck request can't use up the daily job's time for every store.
 - *Smaller.* An order without an id is refused (orders de-duplicate by id). A refused sign-in during a sync whose stored tokens changed meanwhile (a refresh ran) does not mark the store for reconnecting.
-**Consequence.** No schema change. The demo-store check in the RUNBOOK still matters for `refund_amount`; the day boundaries no longer depend on it. Zid's connector still has no time limit (older code; BACKLOG).
+**Consequence.** No schema change. The demo-store check in the RUNBOOK still matters for `refund_amount`; the day boundaries no longer depend on it. Zid's connector got the same time limit the next day (ADR-075).
+
+## ADR-075 Zid calls get a time limit too
+**Context.** ADR-074 gave every Salla call a 15 s time limit; Zid's connector (ADR-039) had none, so one stuck Zid request could use up the daily store job's ~40 s for every store and leave that day without store alerts.
+**Decision.** Every Zid call (token exchange and refresh, store details, order list) gives up after 15 s and is reported as ZID_NETWORK (retryable, as before: Zid's refresh tokens are not single use). An order without an id is refused (ZID_BAD_RESPONSE), as for Salla: orders de-duplicate by id.
+**Consequence.** No schema change. A Zid order-list page that takes over 15 s fails the sync with ZID_NETWORK; the next run continues with the missing days.

@@ -38,6 +38,8 @@ export const ZID_ORDERS_ENDPOINT = "/managers/store/orders";
 export const ZID_PAGE_SIZE = 100;
 /** Safety stop: 50 pages × 100 = 5,000 orders in one store day. */
 export const ZID_MAX_PAGES = 50;
+/** Every Zid call gives up after this long, so one stuck request can't use up a whole job's time (ADR-075). */
+export const ZID_TIMEOUT_MS = 15_000;
 
 export interface ZidTokens {
   /** `authorization` from the token response: sent as `Authorization: Bearer …`. */
@@ -120,6 +122,7 @@ export class ZidConnector {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
         body: new URLSearchParams(form).toString(),
+        signal: AbortSignal.timeout(ZID_TIMEOUT_MS),
       });
     } catch {
       throw new PlatformError("Could not reach Zid's sign-in service", "zid", "ZID_NETWORK", true);
@@ -199,6 +202,7 @@ export class ZidConnector {
           Authorization: `Bearer ${tokens.authorization}`,
           "X-Manager-Token": tokens.managerToken,
         },
+        signal: AbortSignal.timeout(ZID_TIMEOUT_MS),
       });
     } catch {
       throw new PlatformError("Could not reach Zid", "zid", "ZID_NETWORK", true);
@@ -223,8 +227,11 @@ export class ZidConnector {
 export function redactOrder(o: Record<string, unknown>): RedactedOrder {
   const status = o.order_status as Record<string, unknown> | undefined;
   const total = o.order_total;
+  // The id de-duplicates the pages: orders without one would collapse into one and be under-counted.
+  const id = typeof o.id === "number" && Number.isFinite(o.id) ? String(o.id) : str(o.id);
+  if (!id) throw new PlatformError("Zid returned an order without an id", "zid", "ZID_BAD_RESPONSE", false);
   return {
-    id: String(o.id),
+    id,
     created_at: str(o.created_at),
     status: status && (typeof status.code === "string" || typeof status.code === "number") ? String(status.code) : null,
     payment_status: str(o.payment_status),

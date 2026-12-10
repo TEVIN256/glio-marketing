@@ -9,9 +9,14 @@ When an item is built, move its outcome to `DECISIONS.md` (ADR) and `RUNBOOK.md`
 
 - When the first partial return appears, calibrate the exact refund deduction against that order (RUNBOOK).
 - A second Zid client needs per-store app keys (one private app per store) or a public App Market app.
-- Later: Salla with the same design; per-channel attribution needs UTM data Zid's order list doesn't carry.
+- Later: per-channel attribution needs UTM data Zid's order list doesn't carry.
 
 ## Later
+
+- **Salla (built 2026-12-10, ADR-073; review fixes ADR-074). Demo store only.** GLIO's clients sell on Zid (WAKE UP);
+  Salla is connected to a Salla demo store only, to keep it working. Nothing to do until a client on Salla signs up.
+  Then, before connecting their store: ask Salla Partners support whether a private app may use Custom Mode on a live
+  store (RUNBOOK), and compare a few days of GLIO's figures with Salla's orders list.
 
 - **Two-step sign-in (built 2026-12-08, ADR-058; owners can require it for owners and managers, ADR-059).** Next:
   recovery codes once Supabase's `mfa.recoveryCodes` is no longer experimental and is enabled on the project.

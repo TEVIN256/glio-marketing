@@ -237,7 +237,7 @@ Daily store job (`/api/cron/stores`, 05:30 UTC = 08:30 Riyadh, separate from the
 
 ## Salla store connection (store sales, ADR-073)
 
-Read-only. One store per client (Zid or Salla). Not yet run against a Salla store.
+Read-only. One store per client (Zid or Salla). Connected to a Salla demo store only (2026-12-10); no GLIO client sells on Salla yet (they use Zid).
 
 **Before connecting a real client store:** ask Salla Partners support (support@salla.dev or the Partners Telegram) whether a **private, unpublished app may use Custom Mode on a live merchant store**, or whether Easy Mode (webhook delivery of tokens) is required. Salla's docs say Easy Mode is "the only way allowed for published apps" and describe Custom Mode for testing. Record the answer here. Until then, test on the demo store only.
 

@@ -216,7 +216,7 @@ Read-only. Docs: developers.google.com/google-ads/api (no developer token since 
 
 ## Zid store connection (store sales, ADR-039)
 
-Read-only. One Zid store per client. Setup (owner, once):
+Read-only. One store per client (Zid or Salla, ADR-073). Setup (owner, once):
 
 1. Sign in to the Zid Partner Dashboard (partner.zid.sa). If you don't have a partner account yet, register one; use an email that isn't the store's login (e.g. dev@glioagency.org).
 2. **My Apps → Create Application → Private Application.** Name "GLIO" (Arabic and English), category Analytics/Reports, maintainer email info@glioagency.org. If it asks which store, give WAKE UP's Store ID (Zid dashboard → Settings).
@@ -234,6 +234,28 @@ Daily store job (`/api/cron/stores`, 05:30 UTC = 08:30 Riyadh, separate from the
 **First real connection (WAKE UP, 2026-11-28):** connected; scopes had to be Store Core Details + Orders (not Store Business Details); raw totals carry residue (e.g. `110.00009950243000`), handled via Zid's displayed total (ADR-039 amendment 2). First 3 days: 854 orders, SAR 101,569.74 net, 2 cancelled. Orders displayed in another currency (e.g. KWD) are counted at the SAR amount the store charged (ADR-039 amendment 3).
 
 **Verified against Zid's own dashboard (2026-11-28), 29 Oct – 27 Nov 2026:** orders 4,541 (Zid) vs 4,541 (GLIO), exact; total sales after discount incl. VAT SAR 541,203.85 (Zid) vs 541,203.55 (GLIO), a SAR 0.30 difference (0.00006%, sub-halala residue in Zid's own sum). Day boundaries (Asia/Riyadh) and the cancelled-order rule match. GLIO reported SAR 0.00 refunded: confirmed, WAKE UP has no customer return requests in Zid at all (2026-11-28). Zid's API has no list of return orders; a processed return changes the original order to `reversed` / `partially_reversed`, which GLIO reads (full returns deducted, partial ones flagged). When a partial return first appears, calibrate exact deduction against that order (credit notes `/orders/{id}/credit-notes` are documented only for cancelled/modified orders). Refunds made outside Zid (payment provider, bank transfer) are not visible.
+
+## Salla store connection (store sales, ADR-073)
+
+Read-only. One store per client (Zid or Salla). Not yet run against a Salla store.
+
+**Before connecting a real client store:** ask Salla Partners support (support@salla.dev or the Partners Telegram) whether a **private, unpublished app may use Custom Mode on a live merchant store**, or whether Easy Mode (webhook delivery of tokens) is required. Salla's docs say Easy Mode is "the only way allowed for published apps" and describe Custom Mode for testing. Record the answer here. Until then, test on the demo store only.
+
+Setup (owner, once):
+
+1. Sign in to Salla Partners (portal.salla.partners) with the GLIO partner account (not a merchant login).
+2. **My Apps → Create App → Private App.** Name "GLIO" (Arabic and English), category Analytics, contact info@glioagency.org.
+3. **App Keys → OAuth mode: Custom Mode.** **Callback URL:** `https://www.glioagency.org/integrations/salla/callback` (exactly; a mismatch fails at the token exchange).
+4. **App Scope:** tick **Orders: read only**. GLIO asks for `offline_access` itself on the permission page. Salla's docs name no scope for store details (`/store/info`): start with Orders only; if the first connection fails with SALLA_SCOPE_MISSING, the Vercel log line `salla_connect_failed` names the scope Salla wants (e.g. a settings read scope): tick **only that, read only**, save, and connect again. Record the scope here. Leave everything else unticked; GLIO never writes to the store.
+5. **Webhooks / Notifications:** none needed in Custom Mode.
+6. **App Trusted IPs:** leave empty (Vercel's addresses change).
+7. Copy the **Client ID** and **Client Secret** from App Keys straight into **Vercel → Settings → Environment Variables (Production)**: `SALLA_CLIENT_ID`, `SALLA_CLIENT_SECRET` (mark Sensitive). Optional: `SALLA_REDIRECT_URI` only if the callback differs from the default above. Never paste them into chat, email or code. Redeploy. Diagnostics shows "SALLA_CLIENT_ID / SALLA_CLIENT_SECRET: set".
+8. **App Testing → create a demo store** (OTP `1111` if asked), place a few test orders on its storefront (one paid, one cash on delivery, one cancelled, one returned/restored if possible).
+9. Sign in to the demo store's dashboard in the same browser, open a **test client** in GLIO, **Store sales → Connect Salla store**, approve on Salla's page. GLIO syncs the last 30 days. If Salla sends you to `/integrations/salla/start` instead, choose the client there.
+
+**First connection — verify before relying on it** (demo store, then the first real store): for each test day compare GLIO's Orders, Gross and Cancelled with Salla's orders list for the same day. Check, and record here: (a) day boundaries: an order placed just after midnight Riyadh lands on the right day, and no day is empty that has orders (would mean `from_date`/`to_date` don't cover the whole day); the stored payload's `outside_day` shows how many returned orders belonged to another day; (b) a cancelled and a failed-payment order are left out; (c) a returned (`restored`) order is deducted; (d) for a partial refund, what `refund_amount` in the stored payload holds, before deciding whether to deduct it.
+
+Daily store job (`/api/cron/stores`, 08:30 Riyadh): refreshes the Salla tokens when the last refresh is over 7 days old or the access token has under 5 days left (access token 14 days, refresh token 1 month, **single use**), then syncs the last 30 days. If the job doesn't run for about 3 weeks, the refresh token expires and the store must be reconnected. A refused refresh (SALLA_TOKEN_FAILED) or sign-in (SALLA_UNAUTHORIZED: app uninstalled, token revoked) marks the store "needs reconnecting" and raises the store alert. Error codes: SALLA_UNKNOWN_STATUS / SALLA_BAD_DATE / SALLA_MIXED_CURRENCY / SALLA_BAD_RESPONSE mean GLIO refused figures it couldn't read safely: look at the order in the log message and decide before changing the rules (ADR-073).
 
 ## Profitability (break-even ROAS)
 
@@ -672,6 +694,20 @@ select
   (select count(*) from pg_policies where schemaname = 'public')                                          as policies;   -- expect 104
 ```
 
+### Diagnostic for 20261211000003_salla_store
+
+```sql
+select
+  (select pg_get_constraintdef(oid) from pg_constraint
+    where conrelid = 'public.store_connections'::regclass and conname = 'store_connections_platform_check') as platform_check, -- expect CHECK ((platform = ANY (ARRAY['zid'::text, 'salla'::text])))
+  exists (select 1 from pg_constraint where conrelid = 'public.store_connections'::regclass
+    and conname = 'store_connections_client_id_key')                                                     as one_store_per_client, -- expect true
+  exists (select 1 from pg_constraint where conrelid = 'public.store_connections'::regclass
+    and conname = 'store_connections_client_id_platform_key')                                            as old_key_left,  -- expect false
+  (select count(*) from (select client_id from public.store_connections group by client_id having count(*) > 1) x) as clients_with_two_stores, -- expect 0
+  (select count(*) from pg_policies where schemaname = 'public')                                          as policies;      -- expect 104
+```
+
 ### Diagnostic for 20261210000006_alert_deliveries
 
 ```sql
@@ -725,6 +761,7 @@ Supabase org GLIO MARKETING, free plan.
 | "glio marketing", Frankfurt, current | 20261210000006_alert_deliveries | 2026-12-09 | SQL editor (statements as in the file, comments omitted) | true / true / 2 / 104 ✔ |
 | "glio marketing", Frankfurt, current | 20261211000001_whatsapp_alerts | 2026-12-09 | SQL editor (statements as in the file, comments omitted) | 3 / true / false / 104 ✔ |
 | "glio marketing", Frankfurt, current | 20261211000002_clear_alert_contacts | 2026-12-10 | SQL editor (statements as in the file, comments omitted) | true / false / 104 ✔ |
+| "glio marketing", Frankfurt, current | 20261211000003_salla_store | 2026-12-10 | SQL editor, **before the file was committed** (the statements as in the file). Production already had `unique (client_id)` and no `unique (client_id, platform)` when checked, unlike the repo's 0020; the file is written to work on both | constraint listing: `store_connections_client_id_key UNIQUE (client_id)`, `store_connections_platform_check` zid/salla, no `client_id_platform_key`; 0 clients with two stores ✔ (full diagnostic above still to run) |
 | "glio marketing", Tokyo (`ap-northeast-1`), **retired**, to be deleted | 20261116000001_tenancy | 2026-11-16 | SQL editor | 7 / true / 20 / 3 ✔ |
 
 Frankfurt project created with "Automatically expose new tables" off and "Enable automatic RLS" on (ADR-007).

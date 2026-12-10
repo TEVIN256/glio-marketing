@@ -1,16 +1,17 @@
-import { ZidConnector } from "@glio/connectors";
+import { SallaConnector, ZidConnector } from "@glio/connectors";
 import { addDays } from "@glio/core";
-import { STORE_MAX_DAYS, type SqlExecutor, VaultSecretStore, refreshStoreTokensIfDue, syncStoreSales } from "@glio/sync";
+import { STORE_MAX_DAYS, type SqlExecutor, type StorePlatform, VaultSecretStore, refreshSallaTokensIfDue, refreshStoreTokensIfDue, syncStoreSales } from "@glio/sync";
 import type { Period } from "./delta";
 import { env } from "./env";
 
 /**
- * SERVER ONLY. Store sales (Zid, ADR-039): sync, and the client page's store view.
+ * SERVER ONLY. Store sales (Zid, ADR-039; Salla, ADR-073): sync, and the client page's store view.
  * Callers check permissions first (clientAccess) — these run as the server.
  */
 
 export interface StoreConnection {
   id: string;
+  platform: StorePlatform;
   name: string | null;
   externalStoreId: string;
   currency: string | null;
@@ -45,7 +46,7 @@ export interface StoreView {
 }
 
 export interface StoreSyncOutcome {
-  /** 0 = no store connected (or Zid not configured). */
+  /** 0 = no store connected (or its platform's app keys not configured). */
   stores: number;
   /** False when the time budget ran out first; the next sync continues with the missing days. */
   complete: boolean;
@@ -53,32 +54,48 @@ export interface StoreSyncOutcome {
   remaining: number;
 }
 
+/** Whether GLIO has the app keys for a store platform (Vercel env). */
+export function storePlatformConfigured(platform: string): boolean {
+  return platform === "salla" ? env.sallaConfigured() : platform === "zid" ? env.zidConfigured() : false;
+}
+
 /**
- * Sync (and, when due, refresh the tokens of) the client's Zid store for a period, within a time
- * budget: missing days first, newest first (a busy store needs ~1 Zid request per 100 orders per
- * day, at most 60 a minute), so repeated syncs fill the period in.
+ * Sync (and, when due, refresh the tokens of) the client's store (Zid or Salla) for a period, within a
+ * time budget: missing days first, newest first (a busy store needs ~1 request per 100 Zid orders or
+ * 30 Salla orders per day), so repeated syncs fill the period in.
  */
 export async function syncClientStore(
   db: SqlExecutor, ws: string, client: string, from: string, to: string, budgetMs = 20_000,
 ): Promise<StoreSyncOutcome> {
   const deadlineAt = Date.now() + budgetMs;
   const [c] = await db.query(
-    "select id from public.store_connections where workspace_id = $1 and client_id = $2 and platform = 'zid'",
+    "select id, platform from public.store_connections where workspace_id = $1 and client_id = $2",
     [ws, client],
   );
-  if (!c || !env.zidConfigured()) return { stores: 0, complete: true, days: 0, remaining: 0 };
+  if (!c || !storePlatformConfigured(c.platform)) return { stores: 0, complete: true, days: 0, remaining: 0 };
   const secrets = new VaultSecretStore(db);
-  const connector = new ZidConnector();
-  await refreshStoreTokensIfDue({
-    db, secrets,
-    refresh: (refreshToken) => connector.refresh({
-      clientId: env.zidClientId(), clientSecret: env.zidClientSecret(), redirectUri: env.zidRedirectUri(), refreshToken,
-    }),
-  }, { connectionId: c.id });
+  let connectors: { connector?: ZidConnector; salla?: SallaConnector };
+  if (c.platform === "salla") {
+    const salla = new SallaConnector();
+    await refreshSallaTokensIfDue({
+      db, secrets,
+      refresh: (refreshToken) => salla.refresh({ clientId: env.sallaClientId(), clientSecret: env.sallaClientSecret(), refreshToken }),
+    }, { connectionId: c.id });
+    connectors = { salla };
+  } else {
+    const connector = new ZidConnector();
+    await refreshStoreTokensIfDue({
+      db, secrets,
+      refresh: (refreshToken) => connector.refresh({
+        clientId: env.zidClientId(), clientSecret: env.zidClientSecret(), redirectUri: env.zidRedirectUri(), refreshToken,
+      }),
+    }, { connectionId: c.id });
+    connectors = { connector };
+  }
   const earliest = addDays(to, -(STORE_MAX_DAYS - 1));
   const r = await syncStoreSales(
     // Short retries: a long back-off would eat the time budget; the next sync picks up what's left.
-    { db, secrets, connector, retry: { attempts: 3, baseDelayMs: 1_000, maxDelayMs: 4_000, sleep: (ms) => new Promise((res) => setTimeout(res, ms)) } },
+    { db, secrets, ...connectors, retry: { attempts: 3, baseDelayMs: 1_000, maxDelayMs: 4_000, sleep: (ms) => new Promise((res) => setTimeout(res, ms)) } },
     { connectionId: c.id, dateFrom: from < earliest ? earliest : from, dateTo: to, deadlineAt },
   );
   return { stores: 1, complete: r.complete, days: r.days, remaining: r.remaining };
@@ -102,8 +119,8 @@ export function trackingVerdict(a: { storeGrossMinor: bigint; storeOrders: numbe
 
 export async function loadStoreView(db: SqlExecutor, clientId: string, period: Period): Promise<StoreView | null> {
   const [c] = await db.query(
-    `select id, name, external_store_id, currency, status, last_error_code, last_synced_at
-     from public.store_connections where client_id = $1 and platform = 'zid'`,
+    `select id, platform, name, external_store_id, currency, status, last_error_code, last_synced_at
+     from public.store_connections where client_id = $1`,
     [clientId],
   );
   if (!c) return null;
@@ -144,7 +161,7 @@ export async function loadStoreView(db: SqlExecutor, clientId: string, period: P
   const periodDays = Math.round((Date.parse(`${period.to}T00:00:00Z`) - Date.parse(`${period.from}T00:00:00Z`)) / 86_400_000) + 1;
   return {
     connection: {
-      id: c.id, name: c.name, externalStoreId: c.external_store_id, currency: c.currency, status: c.status,
+      id: c.id, platform: c.platform, name: c.name, externalStoreId: c.external_store_id, currency: c.currency, status: c.status,
       lastErrorCode: c.last_error_code, lastSyncedAt: c.last_synced_at ? new Date(c.last_synced_at).toISOString() : null,
     },
     daysWithData: s!.days, periodDays, currency,

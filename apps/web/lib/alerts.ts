@@ -47,7 +47,7 @@ export function alertLine(a: AlertLike, lang: "ar" | "en", t: Dict, day: (d: str
     const code = str(d.error_code);
     const when = last ? dt(last) : t.alertNever;
     line = code ? fill(t.alertStoreSyncFailingLine, { code, when }) : fill(t.alertStoreStaleLine, { when });
-    const hint = hintFor(code ?? (d.needs_reauth === true ? "ZID_UNAUTHORIZED" : null), lang);
+    const hint = hintFor(code ?? (d.needs_reauth === true ? "STORE_UNAUTHORIZED" : null), lang);
     if (hint) line += ` ${hint}`;
   } else if (a.kind === "orders_dropped") {
     const prior = Number(d.prior_orders ?? 0);

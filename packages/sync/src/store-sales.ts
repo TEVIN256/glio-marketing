@@ -1,13 +1,16 @@
-import { PlatformError, type RedactedOrder, ZID_ORDERS_ENDPOINT, type ZidConnector, type ZidStore, type ZidTokens, utcOffsetFor } from "@glio/connectors";
+import {
+  PlatformError, type RedactedOrder, SALLA_ORDERS_ENDPOINT, type SallaConnector, type SallaRedactedOrder, type SallaStore, type SallaTokens,
+  ZID_ORDERS_ENDPOINT, type ZidConnector, type ZidStore, type ZidTokens, utcOffsetFor,
+} from "@glio/connectors";
 import { MoneyError, addDays, decimalToMinor, minorUnitDigits, sha256OfJson } from "@glio/core";
 import { withRetry, defaultRetry, type RetryOptions } from "./retry.ts";
 import type { SecretStore } from "./secrets.ts";
 import type { SqlExecutor } from "./sql.ts";
 
 /**
- * Store sales (Zid, read-only; migration 0020, ADR-039).
+ * Store sales (Zid, ADR-039, and Salla, ADR-073; read-only; migrations 0020 and 0038).
  *
- * What counts, per store day (by order CREATION time in the store's time zone):
+ * Zid — what counts, per store day (by order CREATION time in the store's time zone):
  *  - cancelled: order status canceled/cancelled, or payment voided. Not a sale.
  *  - orders / gross sales: every other order, at its order total (as Zid reports it:
  *    including VAT and shipping), whether paid yet or not (e.g. cash on delivery).
@@ -16,12 +19,19 @@ import type { SqlExecutor } from "./sql.ts";
  *    does not say how much was returned).
  *  - net sales = gross − refunded.
  * A refund is counted on the day the order was created, so re-syncing recent days
- * (the daily job does the last 7) picks up later cancellations and refunds.
+ * (the daily job does the last 30) picks up later cancellations and refunds.
+ * Salla's rules: aggregateSallaDay.
  */
 
 export const STORE_DEFAULT_TIMEZONE = "Asia/Riyadh";
 /** Refresh well before the 1-year refresh token expires (Zid: "about every 10 months"). */
 export const STORE_REFRESH_AFTER_DAYS = 30;
+/**
+ * Salla: the access token lives 14 days and the (single-use) refresh token 1 month. Refresh weekly,
+ * or sooner when the access token has under 5 days left, so a few missed daily runs never lose the store.
+ */
+export const SALLA_REFRESH_AFTER_DAYS = 7;
+export const SALLA_REFRESH_BEFORE_EXPIRY_DAYS = 5;
 export const STORE_MAX_DAYS = 92;
 
 export interface StoreDayFigures {
@@ -76,6 +86,63 @@ export function aggregateStoreDay(orders: RedactedOrder[], fallbackCurrency: str
   return f;
 }
 
+/** Salla order status slugs (order-status/list-order-statuses.md). Anything else is refused. */
+export const SALLA_STATUSES = new Set([
+  "payment_pending", "waiting_for_payment_confirmation", "payment_failed", "in_progress", "under_review",
+  "completed", "delivering", "delivered", "shipped", "canceled", "restored", "restoring",
+]);
+const SALLA_NOT_A_SALE = new Set(["canceled", "payment_failed"]);
+
+/**
+ * Pure: one Salla store day's redacted orders → figures (ADR-073). Throws rather than guess.
+ *  - cancelled: status canceled, or payment_failed (the payment never reached the merchant). Not a sale.
+ *  - orders / gross sales: every other order at its total (Salla's total.amount, decimal major units),
+ *    paid or not yet (payment_pending, waiting_for_payment_confirmation, cash on delivery), as with Zid.
+ *  - refunded: status restored (returned to the store): the full total is deducted.
+ *  - partially refunded: status restoring (return under way), or any other order whose refund_amount is
+ *    above zero. Counted, NOT deducted (Salla's list doesn't say what was returned).
+ *  - refused: an unknown status, a missing total, an order in another currency than the store's
+ *    (never converted), or an amount with more decimals than the currency has.
+ */
+export function aggregateSallaDay(orders: SallaRedactedOrder[], storeCurrency: string | null): StoreDayFigures | null {
+  const currency = (storeCurrency ?? orders.find((o) => o.currency)?.currency ?? null)?.toUpperCase() ?? null;
+  if (!currency) return null;
+  const f: StoreDayFigures = {
+    currency, orders: 0, grossMinor: 0n, cancelledOrders: 0, refundedOrders: 0, refundedMinor: 0n, partiallyRefundedOrders: 0, netMinor: 0n,
+  };
+  for (const o of orders) {
+    const status = o.status ?? "";
+    if (!SALLA_STATUSES.has(status)) {
+      throw new PlatformError(`Order ${o.id} has a status GLIO doesn't know ("${status}")`, "salla", "SALLA_UNKNOWN_STATUS", false);
+    }
+    if (SALLA_NOT_A_SALE.has(status)) {
+      f.cancelledOrders += 1;
+      continue;
+    }
+    if (o.total === null) throw new PlatformError(`Order ${o.id} has no total`, "salla", "SALLA_MISSING_TOTAL", false);
+    if (!o.currency || o.currency !== currency) {
+      throw new PlatformError(`Order ${o.id} is in ${o.currency ?? "no currency"}, the store reports in ${currency}`, "salla", "SALLA_MIXED_CURRENCY", false);
+    }
+    let total: bigint;
+    try {
+      total = decimalToMinor(o.total, currency);
+    } catch (err) {
+      if (!(err instanceof MoneyError)) throw err;
+      throw new PlatformError(`Order ${o.id}: total "${o.total}" isn't a ${currency} amount`, "salla", "STORE_BAD_AMOUNT", false);
+    }
+    f.orders += 1;
+    f.grossMinor += total;
+    if (status === "restored") {
+      f.refundedOrders += 1;
+      f.refundedMinor += total;
+    } else if (status === "restoring" || (o.refund_amount !== null && Number(o.refund_amount) > 0)) {
+      f.partiallyRefundedOrders += 1;
+    }
+  }
+  f.netMinor = f.grossMinor - f.refundedMinor;
+  return f;
+}
+
 /**
  * An order total in minor units. Zid's raw `order_total` can carry calculation residue
  * (WAKE UP's first sync: "110.00009950243000" for 110.00; the docs show 124.1499994817 for 124.15).
@@ -120,27 +187,34 @@ function mentionsCurrency(text: string | null, currency: string): boolean {
   return currency === "SAR" && /ر\.?\s?س|﷼|\u20C1/.test(text);
 }
 
+export type StorePlatform = "zid" | "salla";
+type StoreTokens = ZidTokens | SallaTokens;
+
 /** The token bundle kept in the secret store (Vault) as JSON. Never in a table, never logged. */
-function packTokens(t: ZidTokens): string {
-  return JSON.stringify({ authorization: t.authorization, managerToken: t.managerToken, refreshToken: t.refreshToken });
+function packTokens(t: StoreTokens): string {
+  return "managerToken" in t
+    ? JSON.stringify({ authorization: t.authorization, managerToken: t.managerToken, refreshToken: t.refreshToken })
+    : JSON.stringify({ accessToken: t.accessToken, refreshToken: t.refreshToken });
 }
 function unpackTokens(value: string): ZidTokens {
   const t = JSON.parse(value) as Partial<ZidTokens>;
   if (!t.authorization || !t.managerToken || !t.refreshToken) throw new Error("Stored store tokens are incomplete");
   return { authorization: t.authorization, managerToken: t.managerToken, refreshToken: t.refreshToken, expiresIn: null };
 }
-const expiryOf = (t: ZidTokens) => (t.expiresIn ? new Date(Date.now() + t.expiresIn * 1000).toISOString() : null);
+function unpackSallaTokens(value: string): SallaTokens {
+  const t = JSON.parse(value) as Partial<SallaTokens>;
+  if (!t.accessToken || !t.refreshToken) throw new Error("Stored store tokens are incomplete");
+  return { accessToken: t.accessToken, refreshToken: t.refreshToken, expiresIn: null };
+}
+const expiryOf = (t: StoreTokens) => (t.expiresIn ? new Date(Date.now() + t.expiresIn * 1000).toISOString() : null);
 
-export interface ConnectStoreArgs {
+export type ConnectStoreArgs = {
   workspaceId: string;
   clientId: string;
   userId: string;
-  platform: "zid";
-  store: ZidStore;
-  tokens: ZidTokens;
-  /** From newSecretRef("zid"). */
+  /** From newSecretRef(platform). */
   secretRef: string;
-}
+} & ({ platform: "zid"; store: ZidStore; tokens: ZidTokens } | { platform: "salla"; store: SallaStore; tokens: SallaTokens });
 
 /**
  * Attach a store to a client. Same store again: reconnected (new tokens). A store already
@@ -160,9 +234,10 @@ export async function connectStore(
     if (sameStore && sameStore.client_id !== args.clientId) {
       throw Object.assign(new Error("This store is connected to another client"), { code: "STORE_CONNECTED_ELSEWHERE" });
     }
-    const [clientStore] = await q("select id, external_store_id from public.store_connections where client_id = $1 and platform = $2",
-      [args.clientId, args.platform]);
-    if (clientStore && clientStore.external_store_id !== args.store.externalId) {
+    // One store per client, whatever the platform (migration 0038).
+    const [clientStore] = await q("select id, platform, external_store_id from public.store_connections where client_id = $1",
+      [args.clientId]);
+    if (clientStore && (clientStore.platform !== args.platform || clientStore.external_store_id !== args.store.externalId)) {
       throw Object.assign(new Error("This client already has a different store"), { code: "STORE_ALREADY_CONNECTED" });
     }
     await deps.secrets.put(args.secretRef, packTokens(args.tokens));
@@ -260,7 +335,7 @@ async function markFailure(db: SqlExecutor, connectionId: string, err: unknown):
     : err instanceof MoneyError ? "STORE_BAD_AMOUNT"
     : typeof raw === "string" && /^[A-Z0-9_]{2,40}$/.test(raw) ? `STORE_DB_${raw}`
     : `STORE_SYNC_FAILED_${(err as Error)?.name ?? "UNKNOWN"}`.slice(0, 60);
-  const reauth = code === "ZID_UNAUTHORIZED" || code === "ZID_TOKEN_FAILED";
+  const reauth = ["ZID_UNAUTHORIZED", "ZID_TOKEN_FAILED", "SALLA_UNAUTHORIZED", "SALLA_TOKEN_FAILED"].includes(code);
   await db.query(
     `update public.store_connections set last_error_code = $2, status = case when $3 then 'needs_reauth' else status end where id = $1`,
     [connectionId, code, reauth],
@@ -270,8 +345,31 @@ async function markFailure(db: SqlExecutor, connectionId: string, err: unknown):
 export interface StoreSyncDeps {
   db: SqlExecutor;
   secrets: SecretStore;
-  connector: ZidConnector;
+  /** Zid's connector (Zid stores). */
+  connector?: ZidConnector;
+  /** Salla's connector (Salla stores). */
+  salla?: SallaConnector;
   retry?: RetryOptions;
+}
+
+/** One store day from the store's platform: the request, the redacted orders as archived, and the figures. */
+async function fetchStoreDay(deps: StoreSyncDeps, c: ConnectionRow, secret: string, day: string, tz: string) {
+  if (c.platform === "salla") {
+    if (!deps.salla) throw new Error("No Salla connector");
+    const tokens = unpackSallaTokens(secret);
+    const r = await withRetry(() => deps.salla!.ordersForDay(tokens, day, tz), deps.retry ?? defaultRetry);
+    return {
+      endpoint: SALLA_ORDERS_ENDPOINT, requestParams: r.requestParams, figures: aggregateSallaDay(r.orders, c.currency),
+      payload: { day, time_zone: tz, pages: r.pages, total_reported: r.totalReported, outside_day: r.outsideDay, orders: r.orders },
+    };
+  }
+  if (!deps.connector) throw new Error("No Zid connector");
+  const tokens = unpackTokens(secret);
+  const r = await withRetry(() => deps.connector!.ordersForDay(tokens, day, utcOffsetFor(tz, day)), deps.retry ?? defaultRetry);
+  return {
+    endpoint: ZID_ORDERS_ENDPOINT, requestParams: r.requestParams, figures: aggregateStoreDay(r.orders, c.currency),
+    payload: { day, time_zone: tz, pages: r.pages, total_reported: r.totalReported, orders: r.orders },
+  };
 }
 
 /**
@@ -289,7 +387,7 @@ export async function syncStoreSales(
 ): Promise<{ days: number; orders: number; complete: boolean; remaining: number }> {
   if (args.dateTo < args.dateFrom) throw new Error("dateTo is before dateFrom");
   const c = await loadConnection(deps.db, args.connectionId);
-  const tokens = unpackTokens(await deps.secrets.get(c.secret_ref));
+  const secret = await deps.secrets.get(c.secret_ref);
   const tz = c.timezone ?? STORE_DEFAULT_TIMEZONE;
   const now = args.now ?? Date.now;
   const all: string[] = [];
@@ -308,21 +406,21 @@ export async function syncStoreSales(
     for (const day of queue) {
       if (args.deadlineAt !== undefined && now() >= args.deadlineAt) break;
       days++;
-      const result = await withRetry(() => deps.connector.ordersForDay(tokens, day, utcOffsetFor(tz, day)), deps.retry ?? defaultRetry);
-      const figures = aggregateStoreDay(result.orders, c.currency);
+      const result = await fetchStoreDay(deps, c, secret, day, tz);
+      const figures = result.figures;
       if (!figures) continue;
       orders += figures.orders;
-      const payload = { day, time_zone: tz, pages: result.pages, total_reported: result.totalReported, orders: result.orders };
+      const payload = result.payload;
       const sha = sha256OfJson(payload);
       await deps.db.transaction(async (q) => {
         let [p] = await q(
           `insert into public.store_payloads (workspace_id, client_id, connection_id, platform, endpoint, request_params, payload, payload_sha256)
            values ($1, $2, $3, $4, $5, $6, $7, $8)
            on conflict (connection_id, endpoint, payload_sha256) do nothing returning id`,
-          [c.workspace_id, c.client_id, c.id, c.platform, ZID_ORDERS_ENDPOINT, JSON.stringify(result.requestParams), JSON.stringify(payload), sha],
+          [c.workspace_id, c.client_id, c.id, c.platform, result.endpoint, JSON.stringify(result.requestParams), JSON.stringify(payload), sha],
         );
         if (!p) [p] = await q("select id from public.store_payloads where connection_id = $1 and endpoint = $2 and payload_sha256 = $3",
-          [c.id, ZID_ORDERS_ENDPOINT, sha]);
+          [c.id, result.endpoint, sha]);
         await q(
           `insert into public.store_sales_daily (workspace_id, client_id, connection_id, platform, date, currency, orders, gross_sales_minor,
                                                  cancelled_orders, refunded_orders, refunded_minor, partially_refunded_orders, net_sales_minor, raw_payload_id)
@@ -371,6 +469,55 @@ export async function refreshStoreTokensIfDue(
     return "refreshed";
   } catch (err) {
     await markFailure(deps.db, c.id, err);
+    throw err;
+  }
+}
+
+/**
+ * Refresh a Salla store's tokens when due (ADR-073): the last refresh is over 7 days old, or the access
+ * token has under 5 days left. Salla's refresh token is SINGLE USE (reusing one revokes every token and
+ * the merchant must reinstall), so the credential row is locked for the whole refresh: a second caller
+ * waits, then sees it is no longer due. The new set is stored before the lock is released. A refused
+ * refresh marks the store "needs reconnecting".
+ */
+export async function refreshSallaTokensIfDue(
+  deps: { db: SqlExecutor; secrets: SecretStore; refresh: (refreshToken: string) => Promise<SallaTokens> },
+  args: { connectionId: string; now?: Date },
+): Promise<"refreshed" | "not_due"> {
+  const now = args.now ?? new Date();
+  try {
+    return await deps.db.transaction(async (q) => {
+      const [c] = await q(
+        `select c.secret_ref, c.refreshed_at, c.expires_at, s.platform from public.store_credentials c
+         join public.store_connections s on s.id = c.connection_id where c.connection_id = $1 for update of c`,
+        [args.connectionId],
+      );
+      if (!c) throw Object.assign(new Error("Store connection not found"), { code: "STORE_NOT_FOUND" });
+      if (c.platform !== "salla") throw new Error("Not a Salla store");
+      const ageDays = (now.getTime() - new Date(c.refreshed_at).getTime()) / 86_400_000;
+      const leftDays = c.expires_at ? (new Date(c.expires_at).getTime() - now.getTime()) / 86_400_000 : null;
+      if (ageDays < SALLA_REFRESH_AFTER_DAYS && (leftDays === null || leftDays >= SALLA_REFRESH_BEFORE_EXPIRY_DAYS)) return "not_due";
+      const current = unpackSallaTokens(await deps.secrets.get(c.secret_ref));
+      const next = await deps.refresh(current.refreshToken);
+      // The old refresh token is dead now: store the new set at once, retrying a failed write.
+      let stored = false;
+      for (let attempt = 0; attempt < 3 && !stored; attempt++) {
+        try {
+          await deps.secrets.put(c.secret_ref, packTokens(next));
+          stored = true;
+        } catch (err) {
+          if (attempt === 2) {
+            console.error(JSON.stringify({ event: "salla_token_store_failed", connection: args.connectionId, error: (err as Error)?.name }));
+            throw new PlatformError("New Salla tokens could not be stored (reconnect needed)", "salla", "SALLA_TOKEN_FAILED", false);
+          }
+        }
+      }
+      await q("update public.store_credentials set refreshed_at = $2, expires_at = $3 where connection_id = $1",
+        [args.connectionId, now.toISOString(), next.expiresIn ? new Date(now.getTime() + next.expiresIn * 1000).toISOString() : null]);
+      return "refreshed" as const;
+    });
+  } catch (err) {
+    await markFailure(deps.db, args.connectionId, err);
     throw err;
   }
 }

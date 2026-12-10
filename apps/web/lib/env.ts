@@ -53,6 +53,12 @@ export const env = {
   zidConfigured: () => Boolean(process.env.ZID_CLIENT_ID && process.env.ZID_CLIENT_SECRET),
   /** Must match the app's Callback URL in Zid's Partner Dashboard exactly. */
   zidRedirectUri: () => process.env.ZID_REDIRECT_URI || "https://www.glioagency.org/integrations/zid/callback",
+  /** Salla Partners app (read-only store sales, ADR-073). The secret is SERVER ONLY. */
+  sallaClientId: () => required("SALLA_CLIENT_ID"),
+  sallaClientSecret: () => required("SALLA_CLIENT_SECRET"),
+  sallaConfigured: () => Boolean(process.env.SALLA_CLIENT_ID && process.env.SALLA_CLIENT_SECRET),
+  /** Must match the app's Callback URL in the Salla Partners dashboard exactly. */
+  sallaRedirectUri: () => process.env.SALLA_REDIRECT_URI || "https://www.glioagency.org/integrations/salla/callback",
   /** Report emails (Resend). The key is SERVER ONLY. */
   resendApiKey: () => process.env.RESEND_API_KEY ?? "",
   emailConfigured: () => Boolean(process.env.RESEND_API_KEY),

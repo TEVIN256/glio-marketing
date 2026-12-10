@@ -25,7 +25,7 @@ export const COMPANY = {
   crNumber: "7042386917" as string | null,
 } as const;
 
-export const POLICY_UPDATED = "2026-12-09";
+export const POLICY_UPDATED = "2026-12-10";
 
 type Section = { heading: string; paragraphs: string[]; bullets?: string[] };
 
@@ -161,11 +161,11 @@ export const site = {
         ],
       },
       {
-        heading: "بيانات المتجر الإلكتروني (زد)",
+        heading: "بيانات المتجر الإلكتروني (زد وسلة)",
         paragraphs: [
-          "عند ربط متجر في زد بموافقة صاحبه، نقرأ تفاصيل المتجر وقائمة الطلبات فقط (قراءة دون تعديل) لنعرض ما باعه المتجر فعلًا بجانب نتائج الإعلانات.",
-          "نحذف بيانات العملاء (الأسماء والجوالات والبريد والعناوين) قبل الحفظ، ونحفظ لكل طلب رقمه ووقته وحالته وإجماليه وعملته ومصدره فقط، ومنها مجاميع يومية.",
-          "يمكنك فصل المتجر في أي وقت من داخل غليو فتُحذف مبيعاته ومفاتيح الوصول، ولإلغاء الإذن نهائيًا ألغِ تثبيت التطبيق من لوحة زد.",
+          "عند ربط متجر في زد أو سلة بموافقة صاحبه، نقرأ تفاصيل المتجر وقائمة الطلبات فقط (قراءة دون تعديل) لنعرض ما باعه المتجر فعلًا بجانب نتائج الإعلانات.",
+          "نحذف بيانات العملاء (الأسماء والجوالات والبريد والعناوين) قبل الحفظ، ونحفظ لكل طلب رقمه ووقته وحالته وإجماليه وعملته ومصدره فقط (وفي سلة أيضًا سعر الصرف ومبالغ الاسترداد إن وُجدت)، ومنها مجاميع يومية.",
+          "يمكنك فصل المتجر في أي وقت من داخل غليو فتُحذف مبيعاته ومفاتيح الوصول، ولإلغاء الإذن نهائيًا ألغِ تثبيت التطبيق من لوحة تحكم المتجر في زد أو سلة.",
         ],
       },
       {
@@ -393,11 +393,11 @@ export const site = {
         ],
       },
       {
-        heading: "Online store data (Zid)",
+        heading: "Online store data (Zid and Salla)",
         paragraphs: [
-          "When a store owner connects their Zid store with their consent, we read only the store's details and its order list (read-only, no changes) to show what the store actually sold next to advertising results.",
-          "Customer details (names, phone numbers, emails and addresses) are removed before anything is saved. For each order we keep only its number, time, status, total, currency and sales channel, and daily totals computed from them.",
-          "You can disconnect the store from inside Glio at any time, which deletes its sales and access keys; to withdraw access completely, also uninstall the app in the Zid dashboard.",
+          "When a store owner connects their Zid or Salla store with their consent, we read only the store's details and its order list (read-only, no changes) to show what the store actually sold next to advertising results.",
+          "Customer details (names, phone numbers, emails and addresses) are removed before anything is saved. For each order we keep only its number, time, status, total, currency and sales channel (for Salla also the exchange rate and any refund amounts), and daily totals computed from them.",
+          "You can disconnect the store from inside Glio at any time, which deletes its sales and access keys; to withdraw access completely, also uninstall the app in the store's Zid or Salla dashboard.",
         ],
       },
       {

@@ -47,6 +47,11 @@ describe("alert wording", () => {
     const stale = item({ ...store, kind: "store_sync_failing", details: { error_code: null, last_synced_at: "2026-12-06T05:30:00.000Z", needs_reauth: false } });
     expect(alertLine(stale, "en", dict.en)).toBe("This store's sales haven't refreshed since 2026-12-06 08:30.");
     expect(alertLine(item({ ...store, kind: "store_sync_failing", details: { needs_reauth: true } }), "en", dict.en)).toContain("reconnect the store");
+    const salla = { ...store, platform: "salla", external_id: "salla-1" };
+    expect(alertLine(item({ ...salla, kind: "store_sync_failing", details: { error_code: "SALLA_TOKEN_FAILED", last_synced_at: null, needs_reauth: true } }), "ar", dict.ar))
+      .toContain("فشل تبادل الرمز أو تجديده مع سلة");
+    const sallaEmail = renderAlertsEmail({ workspaceId: "ws", workspaceName: "Test Agency A", items: [item({ ...salla, kind: "orders_stopped", details: { prior_orders: 70, prior_days: 7, orders: 0, cancelled_orders: 0 } })], appUrl: "https://app.example.test", contactEmail: "info@example.test" });
+    expect(sallaEmail.text).toContain("- Test Client A1 · Salla: Test Store A1");
     const stopped = item({ ...store, kind: "orders_stopped", details: { prior_orders: 140, prior_days: 7, orders: 0, cancelled_orders: 0 } });
     expect(alertLine(stopped, "en", dict.en)).toBe("No orders on 2026-12-08, after 140 orders over the 7 days before (orders every day).");
     expect(alertLine(stopped, "ar", dict.ar)).toBe("لا طلبات في 2026-12-08، بعد 140 طلب في الأيام السبعة السابقة (مع طلبات في كل يوم منها).");

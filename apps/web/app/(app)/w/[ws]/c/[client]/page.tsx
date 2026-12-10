@@ -26,7 +26,7 @@ import { env } from "@/lib/env";
 import { ERROR_HINTS, hintFor } from "@/lib/errors";
 import { getDict } from "@/lib/i18n";
 import { serverDb } from "@/lib/server-db";
-import { connectGoogleAds, connectMeta, connectSnapchat, connectZid, disconnectStoreAction, syncStore } from "./actions";
+import { connectGoogleAds, connectMeta, connectSnapchat, connectSalla, connectZid, disconnectStoreAction, syncStore } from "./actions";
 import { StoreCard } from "@/components/app/StoreCard";
 import { loadStoreView } from "@/lib/store";
 import { connectTikTok, deleteClient, disconnectTikTokAccount, generateReport, saveAlertSettings, saveMargin, saveValueSources, loadDemoData, refreshToday, saveReportSchedule, sendReportNow, syncTikTok } from "./actions";
@@ -339,7 +339,7 @@ export default async function ClientDashboard({
               // An ad account, or the client's store (ADR-064).
               const acct = adAccounts.find((x) => x.id === a.ad_account_id);
               const store = a.store_connection_id && storeView?.connection.id === a.store_connection_id ? storeView.connection : null;
-              const platform = acct?.platform ?? (store ? "zid" : "");
+              const platform = acct?.platform ?? store?.platform ?? "";
               const name = acct ? acct.name ?? acct.external_id : store ? store.name ?? store.externalStoreId : "";
               return (
                 <li key={a.id} className={`alert-item alert-${a.kind}`}>
@@ -752,10 +752,13 @@ export default async function ClientDashboard({
         </section>
       )}
 
-      {(storeView || (access.canManage && env.zidConfigured())) && (
+      {(storeView || (access.canManage && (env.zidConfigured() || env.sallaConfigured()))) && (
         <StoreCard
           view={storeView} t={t} lang={lang} ws={ws} client={client} period={period} canManage={access.canManage} dt={df.dt}
-          actions={{ connect: connectZid, sync: syncStore, disconnect: disconnectStoreAction }}
+          actions={{
+            connect: env.zidConfigured() ? connectZid : undefined, connectSalla: env.sallaConfigured() ? connectSalla : undefined,
+            sync: syncStore, disconnect: disconnectStoreAction,
+          }}
         />
       )}
 

@@ -8,6 +8,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
  */
 export const TIKTOK_OAUTH_COOKIE = "glio_tiktok_oauth";
 export const ZID_OAUTH_COOKIE = "glio_zid_oauth";
+export const SALLA_OAUTH_COOKIE = "glio_salla_oauth";
 export const SNAPCHAT_OAUTH_COOKIE = "glio_snapchat_oauth";
 export const META_OAUTH_COOKIE = "glio_meta_oauth";
 export const GOOGLE_OAUTH_COOKIE = "glio_google_oauth";

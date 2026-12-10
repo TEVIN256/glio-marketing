@@ -10,7 +10,7 @@ import { PendingButton } from "./PendingButton";
 type Action = (formData: FormData) => Promise<void>;
 
 /**
- * Store sales (Zid, read-only, ADR-039): what the store actually sold in the period, overall
+ * Store sales (Zid, ADR-039, or Salla, ADR-073; read-only): what the store actually sold in the period, overall
  * ROAS (store net sales ÷ ad spend, independent of any platform's attribution) and the
  * tracking check (TikTok-reported website purchase value vs real store sales).
  */
@@ -24,7 +24,8 @@ export function StoreCard({
   client: string;
   period: Period;
   canManage: boolean;
-  actions: { connect: Action; sync: Action; disconnect: Action };
+  /** connect = Zid, connectSalla = Salla; a platform's button shows only when its action is given (app keys set). */
+  actions: { connect?: Action; connectSalla?: Action; sync: Action; disconnect: Action };
   /** Date-time formatter honouring the person's calendar setting (defaults to Gregorian). */
   dt?: (iso: string) => string;
 }) {
@@ -41,18 +42,31 @@ export function StoreCard({
       <section id="store" className="card stack" aria-labelledby="store-h">
         <div className="card-head"><h2 id="store-h">{t.storeTitle}</h2></div>
         <p className="muted">{t.storeIntro}</p>
-        {canManage && (
-          <form action={actions.connect}>
-            {hidden}
-            <button type="submit">{t.zidConnect}</button>
-          </form>
+        {canManage && (actions.connect || actions.connectSalla) && (
+          <div className="row-actions">
+            {actions.connect && (
+              <form action={actions.connect}>
+                {hidden}
+                <button type="submit">{t.zidConnect}</button>
+              </form>
+            )}
+            {actions.connectSalla && (
+              <form action={actions.connectSalla}>
+                {hidden}
+                <button type="submit" className={actions.connect ? "secondary" : undefined}>{t.sallaConnect}</button>
+              </form>
+            )}
+          </div>
         )}
-        <p className="fine-print">{t.zidConnectHint}</p>
+        {actions.connect && <p className="fine-print">{t.zidConnectHint}</p>}
+        {actions.connectSalla && <p className="fine-print">{t.sallaConnectHint}</p>}
       </section>
     );
   }
 
   const c = view.connection;
+  const platformName = c.platform === "salla" ? "Salla" : "Zid";
+  const reconnect = c.platform === "salla" ? actions.connectSalla : actions.connect;
   const roas = view.adSpendMinor && view.adSpendMinor > 0n && view.currency ? roundRatio(view.netMinor, view.adSpendMinor, 2) : null;
   const verdict = {
     double_counting: { text: t.trackDouble, tone: "bad" },
@@ -70,7 +84,7 @@ export function StoreCard({
       </div>
       <p className="small">
         <strong><bdi>{c.name ?? c.externalStoreId}</bdi></strong>
-        <span className="muted"> · <bdi dir="ltr">Zid {c.externalStoreId}</bdi>
+        <span className="muted"> · <bdi dir="ltr">{platformName} {c.externalStoreId}</bdi>
           {c.lastSyncedAt && <> · {t.storeLastSynced} <span className="num">{dt(c.lastSyncedAt)}</span></>}</span>
       </p>
       {c.lastErrorCode && (
@@ -110,8 +124,8 @@ export function StoreCard({
             <input type="hidden" name="to" value={period.to} />
             <PendingButton className="secondary" label={t.storeSync} pendingLabel={t.syncRunning} />
           </form>
-          {c.status !== "active" && (
-            <form action={actions.connect}>
+          {c.status !== "active" && reconnect && (
+            <form action={reconnect}>
               {hidden}
               <button type="submit">{t.storeReconnect}</button>
             </form>

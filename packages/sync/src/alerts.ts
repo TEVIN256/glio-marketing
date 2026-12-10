@@ -55,7 +55,7 @@ export interface AlertDetails {
   value_minor?: string;
   gross_margin_pct?: string;
   days?: number;
-  /** store_sync_failing: when the store's sales last refreshed; whether Zid's sign-in was lost */
+  /** store_sync_failing: when the store's sales last refreshed; whether the store platform's sign-in (Zid, Salla) was lost */
   last_synced_at?: string | null;
   needs_reauth?: boolean;
   /** orders_stopped: orders on the 7 days before and on the day; orders cancelled on the day */

@@ -68,6 +68,9 @@ export function configChecks(e: NodeJS.ProcessEnv = process.env): Check[] {
   const zid = set("ZID_CLIENT_ID") && set("ZID_CLIENT_SECRET");
   rows.push({ group: "Configuration", name: "ZID_CLIENT_ID / ZID_CLIENT_SECRET", status: zid ? "ok" : "info",
     detail: zid ? "set" : "not set: Connect Zid store is hidden (optional)" });
+  const salla = set("SALLA_CLIENT_ID") && set("SALLA_CLIENT_SECRET");
+  rows.push({ group: "Configuration", name: "SALLA_CLIENT_ID / SALLA_CLIENT_SECRET", status: salla ? "ok" : "info",
+    detail: salla ? "set" : "not set: Connect Salla store is hidden (optional)" });
   if (set("TIKTOK_APP_ID")) {
     const id = String(e.TIKTOK_APP_ID).trim();
     rows.push({ group: "Configuration", name: "TIKTOK_APP_ID looks like an app id", status: /^\d{10,25}$/.test(id) ? "ok" : "bad",

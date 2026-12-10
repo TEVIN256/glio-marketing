@@ -8,6 +8,10 @@ export {
   redactOrder, utcOffsetFor, ZID_ORDERS_ENDPOINT, ZID_PAGE_SIZE,
 } from "./zid/connector.ts";
 export {
+  SallaConnector, type SallaConnectorOptions, type SallaTokens, type SallaStore, type SallaRedactedOrder, type SallaOrdersDay,
+  redactSallaOrder, storeDayOf, SALLA_ORDERS_ENDPOINT, SALLA_PAGE_SIZE, SALLA_SCOPE,
+} from "./salla/connector.ts";
+export {
   SnapchatConnector, type SnapchatConnectorOptions, type SnapchatTokens, type SnapchatAdAccount,
   microToDecimal, dayStart, localDate, SNAPCHAT_SCOPE, SNAPCHAT_MAX_DAYS,
 } from "./snapchat/connector.ts";

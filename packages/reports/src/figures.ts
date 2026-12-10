@@ -130,6 +130,7 @@ export const SCOPE_LABELS: Record<string, { en: string; ar: string }> = {
   total: { en: "All channels", ar: "جميع القنوات" },
   store: { en: "Store", ar: "المتجر" },
   zid: { en: "Zid", ar: "زد" },
+  salla: { en: "Salla", ar: "سلة" },
   tiktok: { en: "TikTok", ar: "تيك توك" },
   snapchat: { en: "Snapchat", ar: "سناب شات" },
   meta: { en: "Meta", ar: "ميتا" },

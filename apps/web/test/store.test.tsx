@@ -24,7 +24,7 @@ describe("tracking check", () => {
 const noop = async () => {};
 const props = { ws: "w", client: "c", period: { from: "2026-01-01", to: "2026-01-30" }, actions: { connect: noop, sync: noop, disconnect: noop } };
 const view: StoreView = {
-  connection: { id: "s1", name: "Test Store", externalStoreId: "42", currency: "SAR", status: "active", lastErrorCode: null, lastSyncedAt: null },
+  connection: { id: "s1", platform: "zid", name: "Test Store", externalStoreId: "42", currency: "SAR", status: "active", lastErrorCode: null, lastSyncedAt: null },
   daysWithData: 30, periodDays: 30, currency: "SAR", orders: 120, grossMinor: 3_600_000n, refundedMinor: 100_000n, netMinor: 3_500_000n,
   cancelledOrders: 4, partiallyRefundedOrders: 0, adSpendMinor: 1_000_000n, tiktokSpendMinor: 800_000n, tiktokWebValueMinor: 1_800_000n, tracking: "consistent",
 };
@@ -51,5 +51,26 @@ describe("StoreCard", () => {
     expect(html).toContain("12 of the 30 days");
     expect(html).toContain(dict.en.storeReconnect);
     expect(html).toContain("ZID_UNAUTHORIZED");
+  });
+  it("offers each store platform whose app keys are set, and only those", () => {
+    const both = renderToStaticMarkup(<StoreCard view={null} t={dict.en} lang="en" canManage {...props} actions={{ ...props.actions, connectSalla: noop }} />);
+    expect(both).toContain(dict.en.zidConnect);
+    expect(both).toContain(dict.en.sallaConnect);
+    expect(both).toContain("Salla dashboard in this browser first");
+    const sallaOnly = renderToStaticMarkup(<StoreCard view={null} t={dict.ar} lang="ar" canManage {...props}
+      actions={{ connectSalla: noop, sync: noop, disconnect: noop }} />);
+    expect(sallaOnly).toContain(dict.ar.sallaConnect);
+    expect(sallaOnly).not.toContain(dict.ar.zidConnect);
+  });
+  it("names a Salla store as Salla, and reconnects it through Salla", () => {
+    const salla = { ...view, connection: { ...view.connection, platform: "salla" as const, externalStoreId: "1601633483", status: "needs_reauth" as const, lastErrorCode: "SALLA_UNAUTHORIZED" } };
+    const html = renderToStaticMarkup(<StoreCard view={salla} t={dict.en} lang="en" canManage {...props} actions={{ sync: noop, disconnect: noop, connectSalla: noop }} />);
+    expect(html).toContain("Salla 1601633483");
+    expect(html).not.toContain("Zid 1601633483");
+    expect(html).toContain(dict.en.storeReconnect);
+    expect(html).toContain("Salla refused the store");
+    // Without Salla's keys there is nothing to reconnect with: no button.
+    const noKeys = renderToStaticMarkup(<StoreCard view={salla} t={dict.en} lang="en" canManage {...props} actions={{ connect: noop, sync: noop, disconnect: noop }} />);
+    expect(noKeys).not.toContain(dict.en.storeReconnect);
   });
 });

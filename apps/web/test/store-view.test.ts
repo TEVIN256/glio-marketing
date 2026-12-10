@@ -85,3 +85,34 @@ describe("store card: overall ROAS over all channels", () => {
     expect(v.tiktokSpendMinor).toBe(120_000n); // the tracking check is unaffected
   });
 });
+
+describe("store card: a Salla store", () => {
+  it("reads the client's Salla store like a Zid one: net sales and overall ROAS over all channels", async () => {
+    const [{ id: sc }] = await exec.query("insert into clients (workspace_id, name) values ($1, 'Test Client SV Salla') returning id", [ws]) as [{ id: string }];
+    const [{ id: sconn }] = await exec.query(
+      "insert into store_connections (workspace_id, client_id, platform, external_store_id, currency) values ($1, $2, 'salla', 'test-salla-sv', 'SAR') returning id",
+      [ws, sc]) as [{ id: string }];
+    const [pay] = await exec.query(
+      `insert into store_payloads (workspace_id, client_id, connection_id, platform, endpoint, request_params, payload, payload_sha256)
+       values ($1, $2, $3, 'salla', '/orders', '{}', '{}', $4) returning id`, [ws, sc, sconn, "c".repeat(64)]);
+    await exec.query(
+      `insert into store_sales_daily (workspace_id, client_id, connection_id, platform, date, currency, orders, gross_sales_minor,
+         cancelled_orders, refunded_orders, refunded_minor, partially_refunded_orders, net_sales_minor, raw_payload_id)
+       values ($1, $2, $3, 'salla', '2026-11-01', 'SAR', 10, 200000, 1, 1, 20000, 0, 180000, $4)`, [ws, sc, sconn, pay!.id]);
+    const [acc] = await exec.query(
+      "insert into ad_accounts (workspace_id, client_id, platform, external_id, currency, status) values ($1, $2, 'meta', 'test-meta-sv', 'SAR', 'active') returning id",
+      [ws, sc]);
+    const [run] = await exec.query(
+      `insert into sync_runs (workspace_id, client_id, ad_account_id, platform, kind, date_from, date_to, status)
+       values ($1, $2, $3, 'meta', 'manual', '2026-11-01', '2026-11-01', 'succeeded') returning id`, [ws, sc, acc!.id]);
+    const [raw] = await exec.query(
+      `insert into raw_platform_payloads (workspace_id, client_id, ad_account_id, platform, endpoint, request_params, payload, payload_sha256, first_sync_run_id)
+       values ($1, $2, $3, 'meta', 'report', '{}', '{}', $4, $5) returning id`, [ws, sc, acc!.id, randomBytes(32).toString("hex"), run!.id]);
+    await exec.query(
+      `insert into metric_daily (workspace_id, client_id, ad_account_id, platform, level, entity_id, date, currency, spend_minor, raw_payload_id, sync_run_id)
+       values ($1, $2, $3, 'meta', 'campaign', 'c1', '2026-11-01', 'SAR', 60000, $4, $5)`, [ws, sc, acc!.id, raw!.id, run!.id]);
+    const v = (await loadStoreView(exec, sc, { from: "2026-11-01", to: "2026-11-01" }))!;
+    expect(v.connection).toMatchObject({ platform: "salla", externalStoreId: "test-salla-sv" });
+    expect(v).toMatchObject({ orders: 10, netMinor: 180_000n, refundedMinor: 20_000n, adSpendMinor: 60_000n, cancelledOrders: 1 });
+  });
+});

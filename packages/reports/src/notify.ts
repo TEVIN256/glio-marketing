@@ -215,7 +215,7 @@ export interface AlertItem {
   /** exactly one of these: the alert is about an ad account or a connected store (ADR-064) */
   ad_account_id: string | null;
   store_connection_id: string | null;
-  /** the ad platform, or the store platform ("zid"); name and external id of the account or store */
+  /** the ad platform, or the store platform ("zid", "salla"); name and external id of the account or store */
   platform: string;
   account_name: string | null;
   external_id: string;

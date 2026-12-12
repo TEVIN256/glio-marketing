@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { isShareToken, resubscribe, unsubscribe } from "@glio/reports";
 import { serverDb } from "@/lib/server-db";
 
-/** The link itself is the permission: whoever got the email can stop (or restart) it. */
+/** The link itself is the permission to stop the emails; restarting them works only shortly after (ADR-077). */
 export async function unsubscribeAction(formData: FormData) {
   const token = String(formData.get("token") ?? "");
   if (!isShareToken(token)) redirect("/");
@@ -15,6 +15,6 @@ export async function unsubscribeAction(formData: FormData) {
 export async function resubscribeAction(formData: FormData) {
   const token = String(formData.get("token") ?? "");
   if (!isShareToken(token)) redirect("/");
-  await resubscribe(serverDb(), token);
-  redirect(`/u/${token}?done=resub`);
+  const link = await resubscribe(serverDb(), token);
+  redirect(link?.unsubscribed ? `/u/${token}?e=too_late` : `/u/${token}?done=resub`);
 }

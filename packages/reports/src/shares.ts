@@ -42,8 +42,25 @@ export interface SharedReport {
   expiresAt: string;
 }
 
-/** Open a link: valid, unexpired, unrevoked -> the report (and the view is counted); anything else -> null. */
-export async function openShare(db: SqlExecutor, token: string): Promise<SharedReport | null> {
+/**
+ * Requests that fetch a link to build a preview or prefetch it, not a person opening it (ADR-077):
+ * chat apps (WhatsApp, Slack, Telegram, Teams...), social cards, search crawlers and browser
+ * prefetch. Only the preview fetchers' own names are matched, not the apps' in-app browsers,
+ * where a person is reading. Email scanners that pose as a browser still count.
+ */
+const PREVIEW_AGENTS = /bot\b|bot\/|crawler|spider|preview|facebookexternalhit|whatsapp\/|embedly|iframely|vkshare|google-read-aloud|headlesschrome/i;
+
+export function isLinkPreview(userAgent: string | null | undefined, purpose?: string | null): boolean {
+  if (purpose && /prefetch|prerender|preview/i.test(purpose)) return true;
+  if (!userAgent) return true; // a person's browser always sends one
+  return PREVIEW_AGENTS.test(userAgent);
+}
+
+/**
+ * Open a link: valid, unexpired, unrevoked -> the report; anything else -> null. A person's view is
+ * counted; a link preview is not, but every read stays in the audit log (marked as a preview).
+ */
+export async function openShare(db: SqlExecutor, token: string, opts: { preview?: boolean } = {}): Promise<SharedReport | null> {
   if (!isShareToken(token)) return null;
   const [r] = await db.query(
     `select sh.id, sh.workspace_id, sh.client_id, sh.snapshot_id, c.name as client_name, s.report, s.created_at::text as created_at, sh.expires_at::text as expires_at,
@@ -56,12 +73,14 @@ export async function openShare(db: SqlExecutor, token: string): Promise<SharedR
     [hashShareToken(token)],
   );
   if (!r) return null;
-  await db.query("update public.report_shares set view_count = view_count + 1, last_viewed_at = now() where id = $1", [r.id]);
+  if (!opts.preview) {
+    await db.query("update public.report_shares set view_count = view_count + 1, last_viewed_at = now() where id = $1", [r.id]);
+  }
   // A read of client data by someone outside GLIO: recorded (which link, when), never who or from where.
   await db.query(
     `insert into public.audit_log (workspace_id, actor_kind, actor_label, action, entity_type, entity_id, metadata)
      values ($1, 'system', 'share-link', 'report.share_viewed', 'report_snapshot', $2, $3)`,
-    [r.workspace_id, r.snapshot_id, JSON.stringify({ share_id: r.id, client_id: r.client_id })],
+    [r.workspace_id, r.snapshot_id, JSON.stringify({ share_id: r.id, client_id: r.client_id, ...(opts.preview ? { preview: true } : {}) })],
   );
   return {
     clientName: r.client_name,

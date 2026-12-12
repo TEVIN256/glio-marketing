@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fillMessage, onboardingCsv, summarize } from "@/lib/onboarding";
-import { ScanError, fetchStorePage, isPrivateAddress } from "@/lib/site-scan";
+import { ScanError, checkedLookup, fetchStorePage, isPrivateAddress, pinnedFetch } from "@/lib/site-scan";
 
 /** Onboarding checklist helpers (ADR-049): the store page fetch can't be pointed inward; the handover sheet is safe to open. */
 describe("store page scan safety", () => {
@@ -35,6 +35,28 @@ describe("store page scan safety", () => {
       .rejects.toMatchObject({ code: "SCAN_NOT_HTML" });
     await expect(fetchStorePage("https://shop.example.test/", { resolve: publicIp, fetch: page(403, "no") as typeof fetch }))
       .rejects.toMatchObject({ code: "SCAN_HTTP_ERROR" });
+  });
+
+  it("the connection uses only the checked addresses (no DNS rebinding, ADR-077)", async () => {
+    const look = (answer: string[] | Error, all: boolean) => new Promise<{ err: Error | null; address?: unknown; family?: number }>((done) => {
+      const fn = checkedLookup(async () => { if (answer instanceof Error) throw answer; return answer; }) as unknown as
+        (h: string, o: { all: boolean }, cb: (err: Error | null, address?: unknown, family?: number) => void) => void;
+      fn("shop.example.test", { all }, (err, address, family) => done({ err, address, family }));
+    });
+    expect(await look(["104.18.10.10"], false)).toEqual({ err: null, address: "104.18.10.10", family: 4 });
+    expect((await look(["104.18.10.10", "2606:4700::6810:a0a"], true)).address)
+      .toEqual([{ address: "104.18.10.10", family: 4 }, { address: "2606:4700::6810:a0a", family: 6 }]);
+    expect((await look(["104.18.10.10", "10.0.0.5"], true)).err).toMatchObject({ code: "SCAN_BAD_URL" });
+    expect((await look(new Error("ENOTFOUND"), false)).err).toMatchObject({ code: "SCAN_DNS_FAILED" });
+
+    // The name answers "public" to the check, then "private" when the request connects: refused, nothing is sent.
+    let asked = 0;
+    const rebinding = async () => (++asked === 1 ? ["104.18.10.10"] : ["127.0.0.1"]);
+    await expect(fetchStorePage("https://rebind.example.test/", { resolve: rebinding })).rejects.toMatchObject({ code: "SCAN_BAD_URL" });
+    expect(asked).toBe(2);
+    await expect(pinnedFetch(async () => ["169.254.169.254"])("https://meta.example.test/", {
+      redirect: "manual", signal: AbortSignal.timeout(2000), headers: {},
+    })).rejects.toMatchObject({ code: "SCAN_BAD_URL" });
   });
 });
 

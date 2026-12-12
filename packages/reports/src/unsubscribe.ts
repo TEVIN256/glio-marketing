@@ -14,26 +14,45 @@ export const newUnsubscribeToken = (): { token: string; hash: string } => {
   return { token, hash: hashShareToken(token) };
 };
 
+/** "Subscribe again" undoes a mistake only: within this many hours of unsubscribing (ADR-077). */
+export const RESUBSCRIBE_WINDOW_HOURS = 24;
+
 export interface UnsubscribeLink {
   workspaceId: string;
   clientId: string;
   clientName: string;
   email: string;
   unsubscribed: boolean;
+  /** Unsubscribed recently enough for the link to undo it. */
+  canUndo: boolean;
+}
+
+/**
+ * The address as shown on the link's page: "o•••@example.test". Emails get forwarded, and the
+ * link alone shouldn't reveal the full address; the person recognises their own.
+ */
+export function maskEmail(email: string): string {
+  const at = email.lastIndexOf("@");
+  if (at < 1) return "•••";
+  return `${email[0]}•••${email.slice(at)}`;
 }
 
 /** What a link points at (null for a malformed or unknown link). */
 export async function findUnsubscribeLink(db: SqlExecutor, token: string): Promise<UnsubscribeLink | null> {
   if (!isShareToken(token)) return null;
   const [row] = await db.query(
-    `select d.workspace_id, d.client_id, c.name, d.recipient,
-            exists (select 1 from public.report_unsubscribes u where u.client_id = d.client_id and u.email = d.recipient) as unsubscribed
+    `select d.workspace_id, d.client_id, c.name, d.recipient, u.unsubscribed_at is not null as unsubscribed,
+            coalesce(u.unsubscribed_at > now() - make_interval(hours => $2), false) as can_undo
      from public.report_deliveries d join public.clients c on c.id = d.client_id
+     left join public.report_unsubscribes u on u.client_id = d.client_id and u.email = d.recipient
      where d.unsubscribe_token_hash = $1`,
-    [hashShareToken(token)],
+    [hashShareToken(token), RESUBSCRIBE_WINDOW_HOURS],
   );
   if (!row) return null;
-  return { workspaceId: row.workspace_id, clientId: row.client_id, clientName: row.name, email: row.recipient, unsubscribed: row.unsubscribed };
+  return {
+    workspaceId: row.workspace_id, clientId: row.client_id, clientName: row.name, email: row.recipient,
+    unsubscribed: row.unsubscribed, canUndo: row.can_undo,
+  };
 }
 
 async function audit(db: SqlExecutor, link: UnsubscribeLink, action: string, via: string): Promise<void> {
@@ -56,19 +75,26 @@ export async function unsubscribe(db: SqlExecutor, token: string, via: "page" | 
     );
     if (added.length > 0) await audit(db, link, "report.unsubscribed", via);
   }
-  return { ...link, unsubscribed: true };
+  return { ...link, unsubscribed: true, canUndo: link.unsubscribed ? link.canUndo : true };
 }
 
-/** Undo: the same person, with the same link, gets the emails again. */
+/**
+ * Undo a recent unsubscribe with the same link. Only within RESUBSCRIBE_WINDOW_HOURS: a report
+ * email may have been forwarded, and whoever holds it shouldn't be able to restart emails the
+ * person stopped long ago. After that, support restores it on a written request from the address.
+ */
 export async function resubscribe(db: SqlExecutor, token: string): Promise<UnsubscribeLink | null> {
   const link = await findUnsubscribeLink(db, token);
   if (!link) return null;
+  if (!link.unsubscribed) return link;
   const removed = await db.query(
-    "delete from public.report_unsubscribes where client_id = $1 and email = $2 returning email",
-    [link.clientId, link.email],
+    `delete from public.report_unsubscribes
+      where client_id = $1 and email = $2 and unsubscribed_at > now() - make_interval(hours => $3) returning email`,
+    [link.clientId, link.email, RESUBSCRIBE_WINDOW_HOURS],
   );
-  if (removed.length > 0) await audit(db, link, "report.resubscribed", "page");
-  return { ...link, unsubscribed: false };
+  if (removed.length === 0) return { ...link, canUndo: false };
+  await audit(db, link, "report.resubscribed", "page");
+  return { ...link, unsubscribed: false, canUndo: false };
 }
 
 /** Addresses that stopped this client's report emails. */

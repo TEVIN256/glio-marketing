@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { findUnsubscribeLink } from "@glio/reports";
+import { findUnsubscribeLink, maskEmail } from "@glio/reports";
 import { switchLanguage } from "@/app/actions";
 import { getDict } from "@/lib/i18n";
 import { serverDb } from "@/lib/server-db";
@@ -12,6 +12,8 @@ export const metadata: Metadata = { title: "GLIO", robots: { index: false, follo
  * Unsubscribe page, from the link at the bottom of a report email. Opening it
  * changes nothing (email scanners open links); the button does. Mail apps'
  * own "Unsubscribe" button uses the one-click endpoint (/api/unsubscribe).
+ * The address is shown partly hidden, and "Subscribe again" is offered only for
+ * 24 hours after unsubscribing (ADR-077): report emails get forwarded.
  */
 export default async function UnsubscribePage({ params, searchParams }: {
   params: Promise<{ token: string }>;
@@ -46,19 +48,23 @@ export default async function UnsubscribePage({ params, searchParams }: {
             <>
               <h1>{t.unsubTitle}</h1>
               <p className="notice" role="status">{withClient(t.unsubDone)}</p>
-              <p className="muted"><bdi dir="ltr">{link.email}</bdi></p>
-              <form action={resubscribeAction} className="row">
-                <input type="hidden" name="token" value={token} />
-                <span className="muted">{t.unsubUndoHint}</span>
-                <button type="submit" className="secondary">{t.resubButton}</button>
-              </form>
+              <p className="muted"><bdi dir="ltr">{maskEmail(link.email)}</bdi></p>
+              {link.canUndo && q.e !== "too_late" ? (
+                <form action={resubscribeAction} className="row">
+                  <input type="hidden" name="token" value={token} />
+                  <span className="muted">{t.unsubUndoHint}</span>
+                  <button type="submit" className="secondary">{t.resubButton}</button>
+                </form>
+              ) : (
+                <p className="muted">{t.resubLater}</p>
+              )}
             </>
           ) : (
             <>
               <h1>{t.unsubTitle}</h1>
               {q.done === "resub" && <p className="notice" role="status">{t.resubDone}</p>}
               <p>{withClient(t.unsubQuestion)}</p>
-              <p><strong><bdi dir="ltr">{link.email}</bdi></strong></p>
+              <p><strong><bdi dir="ltr">{maskEmail(link.email)}</bdi></strong></p>
               <form action={unsubscribeAction}>
                 <input type="hidden" name="token" value={token} />
                 <button type="submit">{t.unsubButton}</button>

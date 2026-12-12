@@ -1,5 +1,7 @@
 import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
+import { request } from "node:https";
+import { type LookupFunction, isIP } from "node:net";
+import { Readable } from "node:stream";
 
 /**
  * SERVER ONLY. Fetch a client's public store page for the onboarding tag scan (ADR-049).
@@ -8,6 +10,10 @@ import { isIP } from "node:net";
  * host must resolve to public IP addresses only (no loopback, private, link-local or metadata
  * ranges), at most 3 redirects (each checked again), 8 seconds and 1.5 MB at most. Only the HTML
  * text is returned; GLIO keeps the tag ids it finds, never the page.
+ *
+ * The connection itself uses the addresses that passed the check (ADR-077): checking a name and
+ * then letting the request look it up again would let a site answer "public" to the check and
+ * "private" to the connection (DNS rebinding).
  */
 
 const MAX_BYTES = 1_500_000;
@@ -39,6 +45,52 @@ export function isPrivateAddress(ip: string): boolean {
 type Resolver = (host: string) => Promise<string[]>;
 const defaultResolver: Resolver = async (host) => (await lookup(host, { all: true })).map((r) => r.address);
 
+type FetchLike = (url: string, init: { redirect: "manual"; signal: AbortSignal; headers: Record<string, string> }) => Promise<Response>;
+
+/**
+ * A DNS lookup for the connection that resolves once, refuses any non-public answer and hands
+ * the socket exactly those addresses. Handles both forms Node asks for (one address, or all).
+ */
+export function checkedLookup(resolve: Resolver): LookupFunction {
+  return ((hostname: string, options: { all?: boolean }, callback: (err: Error | null, address?: unknown, family?: number) => void) => {
+    resolve(hostname).then(
+      (addresses) => {
+        if (addresses.length === 0 || addresses.some(isPrivateAddress)) {
+          callback(new ScanError("The website resolves to a non-public address", "SCAN_BAD_URL"));
+          return;
+        }
+        const list = addresses.map((address) => ({ address, family: isIP(address) === 6 ? 6 : 4 }));
+        if (options?.all) callback(null, list);
+        else callback(null, list[0]!.address, list[0]!.family);
+      },
+      () => callback(new ScanError("The website's address didn't resolve", "SCAN_DNS_FAILED")),
+    );
+  }) as unknown as LookupFunction;
+}
+
+/** GET over https whose connection can only reach checked public addresses. Never follows redirects. */
+export function pinnedFetch(resolve: Resolver): FetchLike {
+  return (url, init) => new Promise<Response>((ok, fail) => {
+    const req = request(url, {
+      method: "GET", headers: { ...init.headers, "Accept-Encoding": "identity" }, lookup: checkedLookup(resolve), signal: init.signal,
+    }, (res) => {
+      const headers = new Headers();
+      for (let i = 0; i + 1 < res.rawHeaders.length; i += 2) headers.append(res.rawHeaders[i]!, res.rawHeaders[i + 1]!);
+      const status = res.statusCode ?? 0;
+      if (status < 200 || status > 599) {
+        res.destroy();
+        fail(new ScanError(`The website answered HTTP ${status}`, "SCAN_HTTP_ERROR"));
+        return;
+      }
+      const empty = status === 204 || status === 205 || status === 304;
+      if (empty) res.resume();
+      ok(new Response(empty ? null : (Readable.toWeb(res) as ReadableStream<Uint8Array>), { status, headers }));
+    });
+    req.on("error", fail);
+    req.end();
+  });
+}
+
 async function checkUrl(raw: string, resolve: Resolver): Promise<URL> {
   let u: URL;
   try {
@@ -67,10 +119,10 @@ async function checkUrl(raw: string, resolve: Resolver): Promise<URL> {
 
 export async function fetchStorePage(
   url: string,
-  deps: { fetch?: typeof fetch; resolve?: Resolver } = {},
+  deps: { fetch?: FetchLike; resolve?: Resolver } = {},
 ): Promise<{ html: string; host: string }> {
-  const fetchImpl = deps.fetch ?? fetch;
   const resolve = deps.resolve ?? defaultResolver;
+  const fetchImpl = deps.fetch ?? pinnedFetch(resolve);
   let current = await checkUrl(url, resolve);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     let res: Response;
@@ -80,10 +132,12 @@ export async function fetchStorePage(
         signal: AbortSignal.timeout(TIMEOUT_MS),
         headers: { Accept: "text/html", "User-Agent": "GLIO onboarding check (+https://www.glioagency.org)" },
       });
-    } catch {
+    } catch (err) {
+      if (err instanceof ScanError) throw err;
       throw new ScanError("The website didn't answer in time", "SCAN_UNREACHABLE");
     }
     if (res.status >= 300 && res.status < 400) {
+      await res.body?.cancel().catch(() => {});
       const location = res.headers.get("location");
       if (!location || hop === MAX_REDIRECTS) throw new ScanError("Too many redirects", "SCAN_REDIRECTS");
       current = await checkUrl(new URL(location, current).toString(), resolve);

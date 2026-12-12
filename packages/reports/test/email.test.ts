@@ -6,8 +6,8 @@ import { InMemorySecretStore, type SqlExecutor, reconcile, runSync } from "@glio
 import { PAGE_1, PAGE_2, tiktokAccountTotals } from "../../connectors/test/fixtures/tiktok-report.ts";
 import {
   type ChannelTotals, type MailFetch, type MailMessage, type Mailer, MailError, ResendMailer, buildReport, buildStoreFigures, deliverReport,
-  hashShareToken, isoWeekday, latestScheduledRun, openShare, createShare, normalizeRecipients, renderReportEmail, runScheduledReports, scheduledRunIfDue,
-  findUnsubscribeLink, resubscribe, unsubscribe,
+  hashShareToken, isLinkPreview, isoWeekday, latestScheduledRun, openShare, createShare, normalizeRecipients, renderReportEmail, runScheduledReports, scheduledRunIfDue,
+  findUnsubscribeLink, maskEmail, resubscribe, unsubscribe,
 } from "../src/index.ts";
 
 /**
@@ -339,6 +339,29 @@ describe("scheduled report delivery (M6)", () => {
   });
 });
 
+describe("link previews", () => {
+  it("tells chat-app and crawler fetches from a person's browser", () => {
+    const people = [
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1",
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      "Mozilla/5.0 (Linux; Android 15; SM-S928B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+      // In-app browsers: a person reading inside the app.
+      "Mozilla/5.0 (Linux; Android 15; SM-S928B Build/AP3A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36 Telegram-Android/11.5.3",
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [LinkedInApp]/9.30",
+    ];
+    for (const ua of people) expect(isLinkPreview(ua), ua).toBe(false);
+    const previews = [
+      "WhatsApp/2.24.25.78 A", "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)",
+      "Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)", "TelegramBot (like TwitterBot)",
+      "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)", "Twitterbot/1.0",
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) SkypeUriPreview Preview/0.5", "LinkedInBot/1.0", "Discordbot/2.0",
+    ];
+    for (const ua of previews) expect(isLinkPreview(ua), ua).toBe(true);
+    expect(isLinkPreview(people[1], "prefetch")).toBe(true);
+    expect(isLinkPreview(null)).toBe(true);
+  });
+});
+
 describe("report share links", () => {
   it("open the report read-only and count views; revoked, expired or made-up links open nothing", async () => {
     const [snap] = await db.as(superuser, (q) => q("select id from report_snapshots order by created_at desc limit 1"));
@@ -355,6 +378,13 @@ describe("report share links", () => {
     expect(audits.length).toBe(2);
     expect(audits[0]).toMatchObject({ actor_kind: "system", actor_label: "share-link" });
     expect(Object.keys(audits[0]!.metadata).sort()).toEqual(["client_id", "share_id"]);
+    // A link preview (chat app, crawler) is audited but not counted as a view (ADR-077).
+    await openShare(exec, token, { preview: true });
+    const [after] = await db.as(superuser, (q) => q("select view_count from report_shares where id = $1", [id]));
+    expect(after).toEqual({ view_count: 2 });
+    const [last] = await db.as(superuser, (q) => q(
+      "select metadata from audit_log where action = 'report.share_viewed' order by id desc limit 1"));
+    expect(last!.metadata).toMatchObject({ share_id: id, preview: true });
 
     expect(await openShare(exec, "x".repeat(43))).toBeNull();
     expect(await openShare(exec, "not-a-token")).toBeNull();
@@ -434,6 +464,23 @@ describe("one-click unsubscribe (migration 0012)", () => {
     const mailer = new FakeMailer();
     await manual(mailer);
     expect(mailer.sent.map((m) => m.to)).toEqual(["owner-e1@example.test", "client-e1@example.test"]);
+  });
+
+  it("subscribing again works only within 24 hours of unsubscribing (ADR-077)", async () => {
+    expect(await unsubscribe(exec, clientToken, "page")).toMatchObject({ unsubscribed: true, canUndo: true });
+    await db.as(superuser, (q) => q("update report_unsubscribes set unsubscribed_at = now() - interval '25 hours' where email = 'client-e1@example.test'"));
+    expect(await findUnsubscribeLink(exec, clientToken)).toMatchObject({ unsubscribed: true, canUndo: false });
+    expect(await resubscribe(exec, clientToken)).toMatchObject({ unsubscribed: true, canUndo: false });
+    expect(await auditCount("report.resubscribed")).toBe(1); // only the earlier, in-time one
+    const mailer = new FakeMailer();
+    await manual(mailer);
+    expect(mailer.sent.map((m) => m.to)).toEqual(["owner-e1@example.test"]);
+  });
+
+  it("the page shows the address partly hidden", () => {
+    expect(maskEmail("client-e1@example.test")).toBe("c•••@example.test");
+    expect(maskEmail("x@example.test")).toBe("x•••@example.test");
+    expect(maskEmail("broken")).toBe("•••");
   });
 
   it("when everyone unsubscribed, the scheduled run doesn't even refresh the data", async () => {

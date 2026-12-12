@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { openShare } from "@glio/reports";
+import { headers } from "next/headers";
+import { isLinkPreview, openShare } from "@glio/reports";
 import { switchLanguage } from "@/app/actions";
 import { PrintButton } from "@/components/app/PrintButton";
 import { ReportDeck } from "@/components/ReportDeck";
@@ -13,7 +14,10 @@ export const metadata: Metadata = { title: "GLIO", robots: { index: false, follo
 export default async function SharedReportPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   const { lang, t, df } = await getDict();
-  const shared = await openShare(serverDb(), token);
+  const h = await headers();
+  // Chat apps and crawlers fetching a preview don't count as views (ADR-077).
+  const preview = isLinkPreview(h.get("user-agent"), h.get("sec-purpose") ?? h.get("purpose"));
+  const shared = await openShare(serverDb(), token, { preview });
 
   return (
     <div className="shared-shell">

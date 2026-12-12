@@ -80,7 +80,16 @@ Open http://localhost:3000. `/` is the public company website (with `/privacy` a
 - Daily job: `apps/web/vercel.json` → `/api/cron/daily` at 05:00 UTC (08:00 Riyadh): refresh connected TikTok accounts (last 7 days), GLIO suggestions, then scheduled report emails (ADR-020). Check runs under Vercel → project → Settings → Cron Jobs, and the logs for `daily_job` events.
 - Per client: client page → "Email reports" (recipients, frequency, weekday, language) and "Email the chosen period's report now". The last 5 deliveries are listed there; all of them are in `report_deliveries`.
 - **First report email: 2026-11-22**, manual send (synthetic demo data), from reports@glioagency.org, delivered to a Gmail inbox (not spam). `RESEND_API_KEY` is a send-only key restricted to glioagency.org ("GLIO production" in Resend). Resend's "Forge" upgrade banner was left alone; check what DNS changes it needs before activating.
-- Unsubscribe (ADR-026): every report email has its own link at the bottom (`/u/<secret>`, a page with one button) and a one-click `List-Unsubscribe` header (mail apps' own Unsubscribe button POSTs to `/api/unsubscribe/<secret>`). Unsubscribed addresses are listed on the client page and skipped by every send; only the person can subscribe again, from the same link. Audit: `report.unsubscribed` (via page or one-click), `report.resubscribed`.
+- Unsubscribe (ADR-026): every report email has its own link at the bottom (`/u/<secret>`, a page with one button) and a one-click `List-Unsubscribe` header (mail apps' own Unsubscribe button POSTs to `/api/unsubscribe/<secret>`). Unsubscribed addresses are listed on the client page and skipped by every send. The page shows the address partly hidden (`c•••@example.com`); "Subscribe again" works from the same link for 24 hours only (ADR-077), since report emails get forwarded. Audit: `report.unsubscribed` (via page or one-click), `report.resubscribed`.
+  - **Restoring an older unsubscribe** (support): only on an email **from that same address** asking for it (the page tells people to reply to a report email; replies reach `REPORTS_REPLY_TO`). The team can't do it in the app. In the SQL editor, with the client's id and the address in lower case:
+    ```sql
+    with gone as (
+      delete from public.report_unsubscribes where client_id = '<client id>' and email = '<address>' returning workspace_id, client_id, email)
+    insert into public.audit_log (workspace_id, actor_kind, actor_label, action, entity_type, entity_id, metadata)
+    select workspace_id, 'system', 'support', 'report.resubscribed', 'client', client_id::text, jsonb_build_object('email', email, 'via', 'support')
+    from gone;
+    ```
+    Expect `INSERT 0 1`; `INSERT 0 0` means that address wasn't unsubscribed for that client.
 - Error codes: `RESEND_NOT_CONFIGURED`, `RESEND_401` (bad key), `RESEND_403`/`RESEND_422` (domain not verified or bad address), `NO_RECIPIENTS`, `REFRESH_<code>` (TikTok sync failed before a scheduled send; retried the next day).
 
 ## Team and invitations

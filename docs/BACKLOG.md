@@ -13,11 +13,10 @@ When an item is built, move its outcome to `DECISIONS.md` (ADR) and `RUNBOOK.md`
 
 ## Later
 
-- **Security review follow-ups (2026-12-10, ADR-076; lower risk, not built).** A full script policy (CSP with
-  nonces); deleting a workspace while a co-owner acts at the same moment; audit entries for changes made directly
+- **Security review follow-ups (2026-12-10, ADR-076; lower risk, not built).** Deleting a workspace while a co-owner acts at the same moment; audit entries for changes made directly
   through the database (only the app writes them today); the first authenticator device is trusted without a
   second check; Supabase Auth's own sign-up (outside GLIO's page) once the before-user-created hook can be
-  verified in Supabase's docs. (Tag scan address pinning, the unsubscribe page and link-preview views: done, ADR-077.)
+  verified in Supabase's docs. (Tag scan address pinning, the unsubscribe page and link-preview views: done, ADR-077; script policy: done, ADR-078.)
 
 - **Salla (built 2026-12-10, ADR-073; review fixes ADR-074). Demo store only.** GLIO's clients sell on Zid (WAKE UP);
   Salla is connected to a Salla demo store only, to keep it working. Nothing to do until a client on Salla signs up.

@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { type NextRequest, NextResponse } from "next/server";
+import { buildCsp, newNonce } from "./lib/csp";
 import { PATH_HEADER } from "./lib/two-step";
 
 /**
@@ -18,6 +19,16 @@ export function isPublicPath(pathname: string): boolean {
 }
 
 export async function proxy(request: NextRequest) {
+  // A fresh script nonce for this page (ADR-078). Next.js reads it from the request's policy header
+  // and puts it on its scripts; the browser gets the same policy on the response.
+  const csp = buildCsp(newNonce(), process.env.NODE_ENV === "development");
+  request.headers.set("content-security-policy", csp);
+  const response = await session(request);
+  response.headers.set("Content-Security-Policy", csp);
+  return response;
+}
+
+async function session(request: NextRequest): Promise<NextResponse> {
   // Tell pages which path was asked for, so the two-step code page can send people back (always overwritten here).
   request.headers.set(PATH_HEADER, (request.nextUrl.pathname + request.nextUrl.search).slice(0, 300));
   let response = NextResponse.next({ request });

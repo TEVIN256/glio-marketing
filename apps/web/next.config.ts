@@ -2,12 +2,11 @@ import type { NextConfig } from "next";
 
 /**
  * Browser security headers on every response (ADR-076). GLIO is never shown
- * inside another site's frame. No form-action rule: sign-in with TikTok, Zid
- * and others leaves GLIO through a form. A full script policy (CSP with
- * nonces) is in BACKLOG.
+ * inside another site's frame. The Content-Security-Policy (with a per-page
+ * script nonce) is set by proxy.ts, ADR-078; no form-action rule there: sign-in
+ * with TikTok, Zid and others leaves GLIO through a form.
  */
 export const SECURITY_HEADERS = [
-  { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'" },
   { key: "X-Frame-Options", value: "DENY" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },

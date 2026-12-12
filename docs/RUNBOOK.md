@@ -63,6 +63,13 @@ Open http://localhost:3000. `/` is the public company website (with `/privacy` a
 - First end-to-end report on production: 2026-11-18 (synthetic demo data), reconciliation "ok".
 - The Vercel "Supabase" integration is deliberately not used: the app connects to our own Frankfurt project with the migrations in this repo.
 
+## Browser security rules (ADR-076, ADR-078)
+
+Every page is sent with a Content-Security-Policy made fresh per page in `apps/web/proxy.ts` (`lib/csp.ts`): the browser runs only scripts carrying that page's random nonce (Next.js adds it to its own scripts), loads styles from GLIO and Google Fonts, fonts from Google's font host, images from GLIO and inline data, and talks to GLIO only. Other headers (`X-Frame-Options`, HSTS, …) are in `next.config.ts`.
+- **Adding anything from another site** (a script, a chat widget, analytics, an image host, a browser call to an API) needs that host in `lib/csp.ts`, or the browser blocks it. Symptom: the feature silently does nothing; the browser console says "Refused to load …" or "Refused to execute …" with the rule's name.
+- Every page must stay rendered per request (the root layout reads the language cookie, so they all are): a page built ahead of time would carry no nonce and its scripts wouldn't run.
+- Check after a deploy: `curl -sI https://www.glioagency.org/login | grep -i content-security-policy` shows `script-src 'self' 'nonce-…' 'strict-dynamic'`, with a different nonce on each request.
+
 ## Company domain (glioagency.org)
 
 - **Registrar:** bought through Shopify (Tucows). Keep auto-renew on and don't cancel Shopify until the registration has been transferred out (planned: Cloudflare Registrar).

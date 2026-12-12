@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { SqlExecutor } from "@glio/sync";
+import { NextRequest } from "next/server";
 import nextConfig from "../next.config";
+import { proxy } from "../proxy";
+import { buildCsp, newNonce } from "@/lib/csp";
 import { isOperator, parseOperatorEmails } from "@/lib/operators";
 import { INVITES_PER_WORKSPACE_PER_DAY, checkManualReportLimit, inviteLimit } from "@/lib/send-limits";
 import { mayCreateAccount } from "@/lib/signup-gate";
@@ -81,9 +84,47 @@ describe("security headers", () => {
     expect(rules[0]!.source).toBe("/:path*");
     const h = Object.fromEntries(rules[0]!.headers.map((x) => [x.key, x.value]));
     expect(h["X-Frame-Options"]).toBe("DENY");
-    expect(h["Content-Security-Policy"]).toContain("frame-ancestors 'none'");
+    expect(h["Content-Security-Policy"]).toBeUndefined(); // set per page by proxy.ts, with a nonce (ADR-078)
     expect(h["X-Content-Type-Options"]).toBe("nosniff");
     expect(h["Referrer-Policy"]).toBe("strict-origin-when-cross-origin");
     expect(h["Strict-Transport-Security"]).toMatch(/^max-age=\d+$/);
+  });
+});
+
+describe("page script policy (ADR-078)", () => {
+  it("allows only scripts carrying this page's nonce", () => {
+    const csp = buildCsp("abc123==");
+    const script = csp.split("; ").find((d) => d.startsWith("script-src "))!;
+    expect(script).toBe("script-src 'self' 'nonce-abc123==' 'strict-dynamic'");
+    expect(script).not.toContain("unsafe-inline");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).toContain("object-src 'none'");
+    expect(csp).toContain("connect-src 'self'");
+    expect(buildCsp("n", true)).toContain("'unsafe-eval'");
+    expect(buildCsp("n", false)).not.toContain("unsafe-eval");
+  });
+
+  it("makes a fresh, unguessable nonce each time", () => {
+    const a = newNonce();
+    expect(a).toMatch(/^[A-Za-z0-9+/]{22}==$/);
+    expect(new Set(Array.from({ length: 50 }, newNonce)).size).toBe(50);
+  });
+
+  it("the proxy sends the policy to the page renderer and to the browser, with the same nonce", async () => {
+    const saved = { url: process.env.NEXT_PUBLIC_SUPABASE_URL, key: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY };
+    delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    delete process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+    try {
+      const req = new NextRequest("https://www.example.test/login");
+      const res = await proxy(req);
+      const sent = res.headers.get("content-security-policy")!;
+      expect(sent).toMatch(/'nonce-[A-Za-z0-9+/]+=*'/);
+      expect(req.headers.get("content-security-policy")).toBe(sent);
+      const again = (await proxy(new NextRequest("https://www.example.test/login"))).headers.get("content-security-policy");
+      expect(again).not.toBe(sent);
+    } finally {
+      if (saved.url) process.env.NEXT_PUBLIC_SUPABASE_URL = saved.url;
+      if (saved.key) process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = saved.key;
+    }
   });
 });

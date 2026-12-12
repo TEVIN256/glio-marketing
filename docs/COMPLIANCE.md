@@ -40,6 +40,13 @@ What is implemented, and what is not yet. Keep this honest: "planned" means not 
 | Glio's own subscription invoices | Planned via a ZATCA-certified provider; no payment flow built |
 | Agency client invoices | Glio will only track and remind; invoices stay in the agency's accounting tool |
 
+## Browser security
+
+| Item | Status |
+|---|---|
+| Script policy (CSP) | Implemented (ADR-078): a fresh nonce per page; the browser runs only GLIO's own scripts (no inline or third-party scripts; injected ones are blocked, tested in a browser); GLIO pages can't be framed; the browser connects to GLIO only. No analytics or tracking scripts on GLIO's own site or app |
+| Other headers | `X-Frame-Options: DENY`, `nosniff`, `strict-origin-when-cross-origin`, HSTS (2 years), Permissions-Policy without camera, microphone, location or payment (ADR-076) |
+
 ## Authentication
 
 | Item | Status |

@@ -38,6 +38,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       <h1>{signup ? t.signUp : t.signIn}</h1>
       <p className="muted">{t.tagline}</p>
       {next.startsWith("/invite/") && <p className="notice" role="status">{t.inviteSignInHint}</p>}
+      {next.startsWith("/integrations/zid/setup") && <p className="notice" role="status">{t.zidSetupSignInHint}</p>}
       {q.m === "check" && <p className="notice" role="status">{t.checkEmail}</p>}
       {q.m === "account_deleted" && <p className="notice" role="status">{t.accountDeletedNotice}</p>}
       {(q.m === "confirmed" || q.m === "link") && <p className="notice" role="status">{t.authLinkOtherBrowser}</p>}

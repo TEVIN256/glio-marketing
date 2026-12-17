@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { OAUTH_MAX_AGE_SECONDS, newPendingConnection, readPendingConnection } from "@/lib/oauth-state";
+import { OAUTH_MAX_AGE_SECONDS, newPendingConnection, newZidInstallState, readPendingConnection, readZidInstallState } from "@/lib/oauth-state";
 
 const WS = "11111111-1111-4111-8111-111111111111";
 const CLIENT = "22222222-2222-4222-8222-222222222222";
@@ -27,5 +27,27 @@ describe("OAuth state for connecting TikTok", () => {
 
   it("refuses to start for ids that aren't UUIDs", () => {
     expect(() => newPendingConnection("x", CLIENT)).toThrow();
+  });
+});
+
+describe("Zid connections and App Market activation (ADR-079)", () => {
+  it("a Zid connection remembers which app's permission page it opened", () => {
+    const now = 1_800_000_000_000;
+    const { state, cookie } = newPendingConnection(WS, CLIENT, now, "market");
+    expect(readPendingConnection(cookie, state, now)).toEqual({ state, ws: WS, client: CLIENT, iat: now, app: "market" });
+    const bad = Buffer.from(JSON.stringify({ state, ws: WS, client: CLIENT, iat: now, app: "other" })).toString("base64url");
+    expect(readPendingConnection(bad, state, now)).toBeNull();
+  });
+
+  it("activation state matches only its own cookie, fresh, and is not a connection cookie", () => {
+    const now = 1_800_000_000_000;
+    const { state, cookie } = newZidInstallState(now);
+    expect(readZidInstallState(cookie, state, now + 1000)).toBe(true);
+    expect(readZidInstallState(cookie, state + "x", now)).toBe(false);
+    expect(readZidInstallState(cookie, state, now + OAUTH_MAX_AGE_SECONDS * 1000 + 1)).toBe(false);
+    expect(readZidInstallState(undefined, state, now)).toBe(false);
+    const conn = newPendingConnection(WS, CLIENT, now);
+    expect(readZidInstallState(conn.cookie, conn.state, now)).toBe(false);
+    expect(readPendingConnection(cookie, state, now)).toBeNull();
   });
 });

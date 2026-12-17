@@ -68,6 +68,8 @@ beforeAll(async () => {
   });
   // Ad accounts are created by the server only (ADR-076).
   await db.as(superuser, async (q) => {
+    // Workspaces paid for through Zid (ADR-079): one seed row per workspace.
+    await q("insert into workspace_billing (workspace_id, source, zid_store_id) values ($1, 'zid', 'seed-store-a'), ($2, 'zid', 'seed-store-b')", [wsA, wsB]);
     for (const [ws, cid, ext] of [[wsA, clientA1, "tt-a1"], [wsA, clientA2, "tt-a2"], [wsB, clientB1, "tt-b1"]]) {
       await q("insert into ad_accounts (workspace_id, client_id, platform, external_id) values ($1, $2, 'tiktok', $3)", [ws, cid, ext]);
     }
@@ -852,5 +854,39 @@ describe("security hardening (migration 0039, ADR-076)", () => {
     await expect(db.as(user(unconfirmed), (q) => q("select public.accept_invitation($1)", [hash]), no)).rejects.toThrow(/different email/);
     await db.as(superuser, (q) => q("update auth.users set email_confirmed_at = now() where id = $1", [unconfirmed]));
     await db.as(user(unconfirmed), (q) => q("select public.accept_invitation($1)", [hash]), no);
+  });
+});
+
+describe("Zid App Market (migration 0040, ADR-079)", () => {
+  const no = false; // run, then roll back
+
+  it("installs and plan state are server only; billing is readable by members and written by nobody else", async () => {
+    await db.as(service, async (q) => {
+      await q("insert into zid_market_stores (store_id, installed, last_event) values ('test-0040', true, 'app.market.application.install')");
+      await q(`insert into zid_pending_installs (token_hash, store_id, secret_ref) values (repeat('a', 64), 'test-0040', 'vault:glio/zid/test-0040')`);
+    }, no);
+    for (const t of ["zid_market_stores", "zid_pending_installs"]) {
+      await expect(db.as(user(alice), (q) => q(`select * from ${t}`), no)).rejects.toThrow(/permission denied/);
+    }
+    expect((await db.as(user(alice), (q) => q("select workspace_id, zid_store_id from workspace_billing"))).map((r) => r.zid_store_id))
+      .toEqual(["seed-store-a"]);
+    expect((await db.as(user(carol), (q) => q("select zid_store_id from workspace_billing"))).map((r) => r.zid_store_id))
+      .toEqual(["seed-store-a"]);
+    await expect(db.as(user(alice), (q) => q("delete from workspace_billing where workspace_id = $1", [wsA]), no)).rejects.toThrow(/permission denied/);
+    await expect(db.as(user(alice), (q) => q("update workspace_billing set zid_store_id = 'x' where workspace_id = $1", [wsA]), no))
+      .rejects.toThrow(/permission denied/);
+    await expect(db.as(user(alice), (q) => q(
+      "insert into workspace_billing (workspace_id, source, zid_store_id) values (public.create_workspace('Test Agency Z', 'agency'), 'zid', 'x')"), no))
+      .rejects.toThrow(/permission denied/);
+  });
+
+  it("existing Zid credentials are marked as the private app's; the key and secret reference are checked", async () => {
+    const rows = await db.as(superuser, (q) => q(
+      "select distinct c.zid_app from store_credentials c join store_connections s on s.id = c.connection_id where s.platform = 'zid'"));
+    expect(rows.map((r) => r.zid_app)).toEqual([null]); // seeded after the migration ran: nothing to mark
+    await expect(db.as(service, (q) => q(
+      "insert into zid_pending_installs (token_hash, store_id, secret_ref) values ('short', 's', 'vault:glio/zid/x')"), no)).rejects.toThrow(/check/);
+    await expect(db.as(service, (q) => q(
+      "insert into zid_pending_installs (token_hash, store_id, secret_ref) values (repeat('b', 64), 's', 'vault:glio/tiktok/x')"), no)).rejects.toThrow(/check/);
   });
 });

@@ -16,12 +16,13 @@ export type CheckStatus = "ok" | "bad" | "warn" | "info";
 export interface Check { group: string; name: string; status: CheckStatus; detail: string }
 
 /** The latest migration's objects and the expected policy count (keep in step with docs/RUNBOOK.md). */
-export const EXPECTED_POLICIES = 99;
+export const EXPECTED_POLICIES = 103;
 const EXPECTED_TABLES = [
   "workspaces", "clients", "ad_accounts", "ad_account_credentials", "sync_runs", "raw_platform_payloads", "metric_daily",
   "reconciliation_checks", "report_snapshots", "ai_commentary", "report_schedules", "report_deliveries", "approval_requests",
   "client_guardrails", "notification_settings", "invitations", "suggestion_settings", "report_shares", "report_unsubscribes", "pending_ad_connections", "metric_intraday", "client_economics",
   "store_connections", "store_credentials", "store_payloads", "store_sales_daily", "client_onboarding", "onboarding_items", "client_alerts", "client_alert_settings", "client_alert_deliveries", "platform_config",
+  "zid_market_stores", "zid_pending_installs", "workspace_billing", // 0040
 ];
 const EXPECTED_FUNCTIONS = ["decide_approval", "accept_invitation", "invitation_preview", "purge_expired_data", "session_mfa_ok", "set_workspace_two_step"]; // 0027, 0028
 /** Columns added to existing tables by later migrations (the code writes them; a missing one breaks syncs or emails). */
@@ -38,6 +39,7 @@ const EXPECTED_COLUMNS: Array<[string, string]> = [
   ["notification_settings", "whatsapp_number"], // 0036
   ["client_alert_deliveries", "channel"], // 0036
   ["client_alerts", "store_connection_id"], // 0030
+  ["store_credentials", "zid_app"], // 0040
 ];
 /** Foreign keys to auth.users that must be gone after migration 0018 (they would block account deletion). */
 const FORBIDDEN_FKS = ["report_snapshots_created_by_fkey", "report_deliveries_sent_by_fkey", "invitations_invited_by_fkey"];
@@ -68,6 +70,12 @@ export function configChecks(e: NodeJS.ProcessEnv = process.env): Check[] {
   const zid = set("ZID_CLIENT_ID") && set("ZID_CLIENT_SECRET");
   rows.push({ group: "Configuration", name: "ZID_CLIENT_ID / ZID_CLIENT_SECRET", status: zid ? "ok" : "info",
     detail: zid ? "set" : "not set: Connect Zid store is hidden (optional)" });
+  const zidMarket = set("ZID_MARKET_CLIENT_ID") && set("ZID_MARKET_CLIENT_SECRET");
+  const zidHook = (process.env.ZID_WEBHOOK_SECRET ?? "").length >= 32;
+  rows.push({ group: "Configuration", name: "Zid App Market (ZID_MARKET_CLIENT_ID / _SECRET, ZID_WEBHOOK_SECRET)",
+    status: zidMarket && zidHook ? "ok" : zidMarket ? "bad" : "info",
+    detail: zidMarket && zidHook ? "set" : zidMarket ? "ZID_WEBHOOK_SECRET missing or under 32 characters: Zid's events are refused"
+      : "not set: installing from the Zid App Market is off (optional, ADR-079)" });
   const salla = set("SALLA_CLIENT_ID") && set("SALLA_CLIENT_SECRET");
   rows.push({ group: "Configuration", name: "SALLA_CLIENT_ID / SALLA_CLIENT_SECRET", status: salla ? "ok" : "info",
     detail: salla ? "set" : "not set: Connect Salla store is hidden (optional)" });

@@ -752,11 +752,11 @@ export default async function ClientDashboard({
         </section>
       )}
 
-      {(storeView || (access.canManage && (env.zidConfigured() || env.sallaConfigured()))) && (
+      {(storeView || (access.canManage && (env.zidConfigured() || env.zidMarketConfigured() || env.sallaConfigured()))) && (
         <StoreCard
           view={storeView} t={t} lang={lang} ws={ws} client={client} period={period} canManage={access.canManage} dt={df.dt}
           actions={{
-            connect: env.zidConfigured() ? connectZid : undefined, connectSalla: env.sallaConfigured() ? connectSalla : undefined,
+            connect: env.zidConfigured() || env.zidMarketConfigured() ? connectZid : undefined, connectSalla: env.sallaConfigured() ? connectSalla : undefined,
             sync: syncStore, disconnect: disconnectStoreAction,
           }}
         />

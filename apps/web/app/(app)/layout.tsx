@@ -42,7 +42,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <div className="app-main">
         <main>{children}</main>
         <footer className="app-footer">
-          <a href="/privacy">{s.navPrivacy}</a> · <a href="/terms">{s.navTerms}</a>
+          <a href="/privacy">{s.navPrivacy}</a> · <a href="/terms">{s.navTerms}</a> · <a href="mailto:info@glioagency.org">{t.supportContact}</a>
         </footer>
       </div>
     </div>

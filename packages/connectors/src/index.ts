@@ -7,6 +7,7 @@ export {
   ZidConnector, type ZidConnectorOptions, type ZidTokens, type ZidStore, type RedactedOrder, type ZidOrdersDay,
   redactOrder, utcOffsetFor, ZID_ORDERS_ENDPOINT, ZID_PAGE_SIZE,
 } from "./zid/connector.ts";
+export { ZID_APP_EVENTS, type ZidAppEvent, type ZidAppEventName, type ZidEventParse, parseZidEvent } from "./zid/events.ts";
 export {
   SallaConnector, type SallaConnectorOptions, type SallaTokens, type SallaStore, type SallaRedactedOrder, type SallaOrdersDay,
   redactSallaOrder, storeDayOf, SALLA_ORDERS_ENDPOINT, SALLA_PAGE_SIZE, SALLA_SCOPE,

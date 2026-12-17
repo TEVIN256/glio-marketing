@@ -115,7 +115,7 @@ describe("Salla store connection and sync", () => {
     const zidStore = { externalId: "zid-1", name: "Z", timezone: "Asia/Riyadh", currency: "SAR" };
     const zidTokens = { authorization: "a", managerToken: "m", refreshToken: "r", expiresIn: null };
     await expect(connectStore({ db: exec, secrets }, {
-      workspaceId: wsId, clientId, userId: owner, platform: "zid", store: zidStore, tokens: zidTokens, secretRef: newSecretRef("zid"),
+      workspaceId: wsId, clientId, userId: owner, platform: "zid", zidApp: "private", store: zidStore, tokens: zidTokens, secretRef: newSecretRef("zid"),
     })).rejects.toMatchObject({ code: "STORE_ALREADY_CONNECTED" });
     await expect(exec.query(
       "insert into store_connections (workspace_id, client_id, platform, external_store_id) values ($1, $2, 'zid', 'zid-raw')", [wsId, clientId],
@@ -125,7 +125,7 @@ describe("Salla store connection and sync", () => {
     )).rejects.toThrow(/platform_check/);
     // Another client may have a Zid store as before.
     await connectStore({ db: exec, secrets }, {
-      workspaceId: wsId, clientId: zidClientId, userId: owner, platform: "zid", store: zidStore, tokens: zidTokens, secretRef: newSecretRef("zid"),
+      workspaceId: wsId, clientId: zidClientId, userId: owner, platform: "zid", zidApp: "private", store: zidStore, tokens: zidTokens, secretRef: newSecretRef("zid"),
     });
   });
 

@@ -8,7 +8,11 @@ When an item is built, move its outcome to `DECISIONS.md` (ADR) and `RUNBOOK.md`
 ### Zid follow-ups (store sales live and verified on WAKE UP, 2026-11-28, ADR-039)
 
 - When the first partial return appears, calibrate the exact refund deduction against that order (RUNBOOK).
-- A second Zid client needs per-store app keys (one private app per store) or a public App Market app.
+- **Zid App Market (built 2026-12-17, ADR-079; not live).** Owner: create the public app, keys, webhook, plans with a
+  trial, development-store test, submit (RUNBOOK "Zid App Market"). Waiting on Zid's answers: revenue share,
+  invoicing without a VAT number, Private Plans for agencies. Then: privacy policy text for the install path; plan
+  tiers if plans should differ; the Subscription Details endpoint as a cross-check; embedded app if Zid asks for it.
+  A merchant whose store an agency already connected gets "reconnected" on install, not their own workspace.
 - Later: per-channel attribution needs UTM data Zid's order list doesn't carry.
 
 ## Later

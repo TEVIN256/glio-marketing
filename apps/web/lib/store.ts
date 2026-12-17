@@ -1,6 +1,6 @@
 import { SallaConnector, ZidConnector } from "@glio/connectors";
 import { addDays } from "@glio/core";
-import { STORE_MAX_DAYS, type SqlExecutor, type StorePlatform, VaultSecretStore, refreshSallaTokensIfDue, refreshStoreTokensIfDue, syncStoreSales } from "@glio/sync";
+import { STORE_MAX_DAYS, type SqlExecutor, type StorePlatform, VaultSecretStore, type ZidApp, refreshSallaTokensIfDue, refreshStoreTokensIfDue, syncStoreSales } from "@glio/sync";
 import type { Period } from "./delta";
 import { env } from "./env";
 
@@ -55,8 +55,20 @@ export interface StoreSyncOutcome {
 }
 
 /** Whether GLIO has the app keys for a store platform (Vercel env). */
+/** The keys of the Zid app that issued a store's tokens (ADR-079): the private app (WAKE UP) or the App Market app. */
+export function zidKeys(app: ZidApp): { clientId: string; clientSecret: string } {
+  return app === "market"
+    ? { clientId: env.zidMarketClientId(), clientSecret: env.zidMarketClientSecret() }
+    : { clientId: env.zidClientId(), clientSecret: env.zidClientSecret() };
+}
+
+/** New connections use the App Market app once its keys are set (any store can install it); until then the private app. */
+export function zidAppForNewConnections(): ZidApp | null {
+  return env.zidMarketConfigured() ? "market" : env.zidConfigured() ? "private" : null;
+}
+
 export function storePlatformConfigured(platform: string): boolean {
-  return platform === "salla" ? env.sallaConfigured() : platform === "zid" ? env.zidConfigured() : false;
+  return platform === "salla" ? env.sallaConfigured() : platform === "zid" ? env.zidConfigured() || env.zidMarketConfigured() : false;
 }
 
 /**
@@ -86,9 +98,7 @@ export async function syncClientStore(
     const connector = new ZidConnector();
     await refreshStoreTokensIfDue({
       db, secrets,
-      refresh: (refreshToken) => connector.refresh({
-        clientId: env.zidClientId(), clientSecret: env.zidClientSecret(), redirectUri: env.zidRedirectUri(), refreshToken,
-      }),
+      refresh: (refreshToken, app) => connector.refresh({ ...zidKeys(app), redirectUri: env.zidRedirectUri(), refreshToken }),
     }, { connectionId: c.id });
     connectors = { connector };
   }

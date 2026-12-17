@@ -55,6 +55,15 @@ export const env = {
   zidConfigured: () => Boolean(process.env.ZID_CLIENT_ID && process.env.ZID_CLIENT_SECRET),
   /** Must match the app's Callback URL in Zid's Partner Dashboard exactly. */
   zidRedirectUri: () => process.env.ZID_REDIRECT_URI || "https://www.glioagency.org/integrations/zid/callback",
+  /**
+   * The Zid App Market app (ADR-079): a second, public app. Its keys are separate from the private app's
+   * (WAKE UP's tokens were issued by the private one and refresh with its keys). Same Callback URL.
+   */
+  zidMarketClientId: () => required("ZID_MARKET_CLIENT_ID"),
+  zidMarketClientSecret: () => required("ZID_MARKET_CLIENT_SECRET"),
+  zidMarketConfigured: () => Boolean(process.env.ZID_MARKET_CLIENT_ID && process.env.ZID_MARKET_CLIENT_SECRET),
+  /** Sent by Zid in the X-Glio-Webhook-Secret header of App Market events (set in the Partner Dashboard). */
+  zidWebhookSecret: () => process.env.ZID_WEBHOOK_SECRET ?? "",
   /** Salla Partners app (read-only store sales, ADR-073). The secret is SERVER ONLY. */
   sallaClientId: () => required("SALLA_CLIENT_ID"),
   sallaClientSecret: () => required("SALLA_CLIENT_SECRET"),

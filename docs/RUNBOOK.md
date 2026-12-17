@@ -251,6 +251,23 @@ Daily store job (`/api/cron/stores`, 05:30 UTC = 08:30 Riyadh, separate from the
 
 **Verified against Zid's own dashboard (2026-11-28), 29 Oct – 27 Nov 2026:** orders 4,541 (Zid) vs 4,541 (GLIO), exact; total sales after discount incl. VAT SAR 541,203.85 (Zid) vs 541,203.55 (GLIO), a SAR 0.30 difference (0.00006%, sub-halala residue in Zid's own sum). Day boundaries (Asia/Riyadh) and the cancelled-order rule match. GLIO reported SAR 0.00 refunded: confirmed, WAKE UP has no customer return requests in Zid at all (2026-11-28). Zid's API has no list of return orders; a processed return changes the original order to `reversed` / `partially_reversed`, which GLIO reads (full returns deducted, partial ones flagged). When a partial return first appears, calibrate exact deduction against that order (credit notes `/orders/{id}/credit-notes` are documented only for cancelled/modified orders). Refunds made outside Zid (payment provider, bank transfer) are not visible.
 
+## Zid App Market (ADR-079)
+
+A second Zid app, public, next to the private one (which keeps serving WAKE UP's existing connection). Setup (owner, once):
+
+1. **Partner Dashboard → My Apps → Create Application → Public Application.** Name "GLIO" (Arabic and English; no "Zid" in the name, no Zid logo), up to 3 categories (Marketing, Analytics/Reports), maintainer email info@glioagency.org.
+2. **Scopes:** only *Orders: read* and *Store Core Details: read* (as the private app). Not *Embedded apps*, not *Subscription*. Justification (50–200 characters): "Reads order totals to show daily store sales next to ad spend and real ROAS. Customer details are never stored."
+3. **App links:** Application URL `https://www.glioagency.org/app` · Redirection URL `https://www.glioagency.org/integrations/zid/install` · Callback URL `https://www.glioagency.org/integrations/zid/callback`.
+4. **Vercel → Environment Variables (Production), then redeploy:** `ZID_MARKET_CLIENT_ID` (Config), `ZID_MARKET_CLIENT_SECRET` (**Sensitive**), `ZID_WEBHOOK_SECRET` (**Sensitive**, a random value of at least 32 characters you make on your own computer, e.g. `openssl rand -hex 32`; never paste it in a chat). From then on "Connect Zid store" in GLIO uses the App Market app.
+5. **Webhooks:** URL `https://www.glioagency.org/api/zid/events`, header `X-Glio-Webhook-Secret` = the same value as `ZID_WEBHOOK_SECRET`. Events: `app.market.application.authorized`, `.install`, `.uninstall`, and `app.market.subscription.active`, `.warning`, `.suspended`, `.expired`, `.renew`, `.upgrade`, `.refunded`. Each must be ticked; unticked events are never sent.
+6. **Plans:** all recurring, in Arabic and English (name ≤ 50 characters, description 50–300, 1–5 features). At least one plan with a free trial (Zid's reviewers need a free plan or a trial). Every paid plan gives the full product for now (no tiers in GLIO yet).
+7. **Test on a development store** (Zid checks for an installation first): Activate → Zid's permission page → GLIO setup page "Zid store connected — GLIO setup required" → create an account (confirmation email) → back on the setup page → *Create the workspace* → the store's page with the first 30 days. Then: uninstall in Zid (the store shows "needs reconnecting", the workspace shows "plan ended"), install again (back to normal without any step in GLIO), and the Partner Dashboard webhook log shows 200 for each event. A webhook answered 401 means the header value and `ZID_WEBHOOK_SECRET` differ.
+8. **Submit** (Publish tab) with test login details for the reviewers if they ask, and the listing (description, icon, screenshots, video).
+
+How it works: Activate opens Zid's permission page at once; the callback exchanges the code. A store GLIO already has gets the new tokens (reinstall, new permissions) and the merchant sees "Your store is reconnected". A new store waits as a pending install (7 days) while the merchant creates an account or signs in; sign-up is allowed only for that browser (invite-only stays for everyone else). The merchant's own workspace is marked as paid through Zid and pauses when the plan ends (suspended, expired, refunded, uninstalled, or the end date passed by over a day); renewing in Zid brings it back. Agencies' workspaces and WAKE UP's are never paused by this. Unfinished installs are removed by the daily job.
+
+Zid's documentation: docs.zid.sa → Public Apps OAuth Requirements, Test your app before you submit, Subscription and app events, Creating a plan.
+
 ## Salla store connection (store sales, ADR-073)
 
 Read-only. One store per client (Zid or Salla). Connected to a Salla demo store only (2026-12-10); no GLIO client sells on Salla yet (they use Zid).
@@ -758,6 +775,22 @@ leads to sign-up with that email. To let anyone sign up and create a workspace a
 Send limits: 20 invites per workspace a day (same email again after 10 minutes); "Send report now" once per client
 every 10 minutes and 200 manual report emails per workspace a day. Approvals: a budget can rise at most the
 client's per-change limit (default 50%) in total within 24 hours; undo works for 30 days.
+
+### Diagnostic for 20261217000001_zid_app_market
+
+```sql
+select
+  (to_regclass('public.zid_market_stores') is not null and to_regclass('public.zid_pending_installs') is not null
+     and to_regclass('public.workspace_billing') is not null)                                          as tables_exist,        -- expect true
+  (select bool_and(relrowsecurity) from pg_class
+    where oid in ('public.zid_market_stores'::regclass, 'public.zid_pending_installs'::regclass, 'public.workspace_billing'::regclass)) as rls_on, -- expect true
+  has_table_privilege('authenticated', 'public.zid_pending_installs', 'select')
+    or has_table_privilege('authenticated', 'public.zid_market_stores', 'select')                       as users_read_zid,      -- expect false
+  has_table_privilege('authenticated', 'public.workspace_billing', 'insert')                            as users_write_billing, -- expect false
+  (select count(*) from public.store_credentials c join public.store_connections s on s.id = c.connection_id
+    where s.platform = 'zid' and c.zid_app is distinct from 'private')                                  as zid_unmarked,        -- expect 0
+  (select count(*) from pg_policies where schemaname = 'public')                                        as policies;            -- expect 103
+```
 
 ## Migration log
 

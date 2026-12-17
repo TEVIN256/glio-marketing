@@ -91,7 +91,7 @@ describe("Zid store connection and sync", () => {
 
   it("connects: tokens only in the secret store, the table keeps a reference; audited", async () => {
     const ref = newSecretRef("zid");
-    const r = await connectStore({ db: exec, secrets }, { workspaceId: wsId, clientId, userId: owner, platform: "zid", store, tokens, secretRef: ref });
+    const r = await connectStore({ db: exec, secrets }, { workspaceId: wsId, clientId, userId: owner, platform: "zid", zidApp: "private", store, tokens, secretRef: ref });
     connectionId = r.connectionId;
     expect(r.reconnected).toBe(false);
     expect(secrets.has(ref)).toBe(true);
@@ -104,7 +104,7 @@ describe("Zid store connection and sync", () => {
 
   it("refuses to attach the same store to a second client", async () => {
     await expect(connectStore({ db: exec, secrets }, {
-      workspaceId: wsId, clientId: otherClientId, userId: owner, platform: "zid", store, tokens, secretRef: newSecretRef("zid"),
+      workspaceId: wsId, clientId: otherClientId, userId: owner, platform: "zid", zidApp: "private", store, tokens, secretRef: newSecretRef("zid"),
     })).rejects.toMatchObject({ code: "STORE_CONNECTED_ELSEWHERE" });
   });
 
@@ -165,8 +165,9 @@ describe("Zid store connection and sync", () => {
   });
 
   it("refreshes tokens only when due, and replaces the whole set", async () => {
-    const refresh = async (rt: string) => {
+    const refresh = async (rt: string, app: string) => {
       expect(rt).toBe("refresh-1");
+      expect(app).toBe("private");
       return { authorization: "auth-1", managerToken: "mgr-2", refreshToken: "refresh-2", expiresIn: 1000 };
     };
     expect(await refreshStoreTokensIfDue({ db: exec, secrets, refresh }, { connectionId })).toBe("not_due");
@@ -186,7 +187,7 @@ describe("Zid store connection and sync", () => {
 
   it("deleting a client also deletes its store tokens, and never sends them to the ad platform's revoke", async () => {
     const ref = newSecretRef("zid");
-    await connectStore({ db: exec, secrets }, { workspaceId: wsId, clientId: otherClientId, userId: owner, platform: "zid", store, tokens, secretRef: ref });
+    await connectStore({ db: exec, secrets }, { workspaceId: wsId, clientId: otherClientId, userId: owner, platform: "zid", zidApp: "private", store, tokens, secretRef: ref });
     const revoked: string[] = [];
     await deleteClientData({ db: exec, secrets, revoke: async (t) => { revoked.push(t); } }, { workspaceId: wsId, clientId: otherClientId, deletedBy: owner });
     expect(secrets.has(ref)).toBe(false);

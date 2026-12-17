@@ -217,7 +217,11 @@ export interface ScheduledOutcome {
  * next run retries.
  */
 export async function runScheduledReports(
-  deps: DeliverDeps & { refresh?: (c: { workspaceId: string; clientId: string; period: { from: string; to: string } }) => Promise<void> },
+  deps: DeliverDeps & {
+    refresh?: (c: { workspaceId: string; clientId: string; period: { from: string; to: string } }) => Promise<void>;
+    /** Workspaces not to send for (paid through Zid with an ended plan, ADR-079). */
+    skipWorkspace?: (workspaceId: string) => boolean;
+  },
   today: string,
 ): Promise<ScheduledOutcome[]> {
   const schedules = await deps.db.query(
@@ -228,7 +232,7 @@ export async function runScheduledReports(
   const outcomes: ScheduledOutcome[] = [];
   for (const s of schedules) {
     const run = scheduledRunIfDue({ frequency: s.frequency, sendWeekday: Number(s.send_weekday) }, today);
-    if (!run) continue;
+    if (!run || deps.skipWorkspace?.(s.workspace_id)) continue;
     const stopped = await unsubscribedEmails(deps.db, s.client_id);
     const recipients = normalizeRecipients(s.recipients as string[]).valid.filter((r) => !stopped.has(r));
     if (recipients.length === 0) {

@@ -1,6 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { addDays, todayIn } from "@glio/core";
-import { detectStoreAlerts } from "@glio/sync";
+import { detectStoreAlerts, workspacesWithEndedPlan } from "@glio/sync";
 import { cronAuthorized } from "@/lib/cron-auth";
 import { env } from "@/lib/env";
 import { describeError } from "@/lib/errors";
@@ -28,10 +28,12 @@ export async function GET(request: NextRequest) {
   const startedAt = Date.now();
   const db = serverDb();
   const yesterday = addDays(todayIn("Asia/Riyadh"), -1);
-  const rows = await db.query(
+  // Workspaces paid through Zid whose plan ended are paused (ADR-079).
+  const paused = await workspacesWithEndedPlan(db);
+  const rows = (await db.query(
     "select workspace_id, client_id from public.store_connections where platform = any($1::text[]) and status = 'active' order by last_synced_at nulls first",
     [platforms],
-  );
+  )).filter((r) => !paused.has(r.workspace_id as string));
   const stores: Array<{ client: string; ok: boolean; days?: number; remaining?: number; code?: string }> = [];
   for (let i = 0; i < rows.length; i++) {
     // 40 s for syncing (a day in progress can run a few seconds over), leaving time for the alerts and their email

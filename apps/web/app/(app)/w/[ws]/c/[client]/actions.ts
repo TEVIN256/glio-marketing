@@ -10,7 +10,7 @@ import { clientAccess } from "@/lib/authz";
 import { env } from "@/lib/env";
 import { describeError } from "@/lib/errors";
 import { GOOGLE_OAUTH_COOKIE, META_OAUTH_COOKIE, OAUTH_MAX_AGE_SECONDS, SALLA_OAUTH_COOKIE, SNAPCHAT_OAUTH_COOKIE, TIKTOK_OAUTH_COOKIE, ZID_OAUTH_COOKIE, newPendingConnection } from "@/lib/oauth-state";
-import { syncClientStore } from "@/lib/store";
+import { syncClientStore, zidAppForNewConnections, zidKeys } from "@/lib/store";
 import { checkManualReportLimit } from "@/lib/send-limits";
 import { serverDb } from "@/lib/server-db";
 import { loadToday } from "@/lib/today";
@@ -377,13 +377,15 @@ export async function connectZid(formData: FormData) {
   const base = `/w/${ws}/c/${client}`;
   const access = await clientAccess(ws, client);
   if (!access.canManage) redirect(`${base}?e=forbidden#store`);
-  if (!env.zidConfigured()) redirect(`${base}?e=store&code=ZID_NOT_CONFIGURED#store`);
-  const { state, cookie } = newPendingConnection(ws, client);
+  // The App Market app once its keys are set (works for any store), else the private app (ADR-079).
+  const app = zidAppForNewConnections();
+  if (!app) redirect(`${base}?e=store&code=ZID_NOT_CONFIGURED#store`);
+  const { state, cookie } = newPendingConnection(ws, client, Date.now(), app);
   const secure = ((await headers()).get("x-forwarded-proto") ?? "https") === "https";
   (await cookies()).set(ZID_OAUTH_COOKIE, cookie, {
     httpOnly: true, secure, sameSite: "lax", path: "/integrations/zid", maxAge: OAUTH_MAX_AGE_SECONDS,
   });
-  redirect(ZidConnector.authorizationUrl({ clientId: env.zidClientId(), redirectUri: env.zidRedirectUri(), state }));
+  redirect(ZidConnector.authorizationUrl({ clientId: zidKeys(app).clientId, redirectUri: env.zidRedirectUri(), state }));
 }
 
 /** Start connecting the client's Salla store (read-only, ADR-073): state cookie, then Salla's permission page. Owners/managers. */

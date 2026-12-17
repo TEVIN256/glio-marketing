@@ -22,12 +22,16 @@ export interface PendingConnection {
   ws: string;
   client: string;
   iat: number; // ms since epoch
+  /** Zid only (ADR-079): which Zid app the permission page belongs to, so the callback uses its keys. */
+  app?: "private" | "market";
 }
 
-export function newPendingConnection(ws: string, client: string, now = Date.now()): { state: string; cookie: string } {
+export function newPendingConnection(
+  ws: string, client: string, now = Date.now(), app?: "private" | "market",
+): { state: string; cookie: string } {
   if (!UUID.test(ws) || !UUID.test(client)) throw new Error("Invalid workspace or client id");
   const state = randomBytes(24).toString("base64url");
-  const pending: PendingConnection = { state, ws, client, iat: now };
+  const pending: PendingConnection = { state, ws, client, iat: now, ...(app ? { app } : {}) };
   return { state, cookie: Buffer.from(JSON.stringify(pending)).toString("base64url") };
 }
 
@@ -44,9 +48,41 @@ export function readPendingConnection(
   }
   if (typeof p.state !== "string" || typeof p.ws !== "string" || typeof p.client !== "string" || typeof p.iat !== "number") return null;
   if (!UUID.test(p.ws) || !UUID.test(p.client)) return null;
+  if (p.app !== undefined && p.app !== "private" && p.app !== "market") return null;
   if (now - p.iat > OAUTH_MAX_AGE_SECONDS * 1000 || p.iat > now + 60_000) return null;
-  const a = Buffer.from(p.state);
-  const b = Buffer.from(returnedState);
-  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  if (!sameState(p.state, returnedState)) return null;
   return p as PendingConnection;
+}
+
+function sameState(a: string, b: string): boolean {
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+
+/**
+ * Activation from the Zid App Market (ADR-079): nobody is signed in yet and no client is chosen, so the
+ * cookie carries only the state. Path "/integrations/zid" like the connect cookie, but a different name.
+ */
+export const ZID_INSTALL_COOKIE = "glio_zid_install";
+/** The one-time key of a pending install (only its SHA-256 is stored), kept while the merchant signs up. */
+export const ZID_INSTALL_KEY_COOKIE = "glio_zid_key";
+export const ZID_INSTALL_KEY_MAX_AGE_SECONDS = 7 * 86_400;
+
+export function newZidInstallState(now = Date.now()): { state: string; cookie: string } {
+  const state = randomBytes(24).toString("base64url");
+  return { state, cookie: Buffer.from(JSON.stringify({ kind: "zid_install", state, iat: now })).toString("base64url") };
+}
+
+export function readZidInstallState(cookie: string | undefined, returnedState: string | null | undefined, now = Date.now()): boolean {
+  if (!cookie || !returnedState) return false;
+  let p: { kind?: unknown; state?: unknown; iat?: unknown };
+  try {
+    p = JSON.parse(Buffer.from(cookie, "base64url").toString("utf8"));
+  } catch {
+    return false;
+  }
+  if (p.kind !== "zid_install" || typeof p.state !== "string" || typeof p.iat !== "number") return false;
+  if (now - p.iat > OAUTH_MAX_AGE_SECONDS * 1000 || p.iat > now + 60_000) return false;
+  return sameState(p.state, returnedState);
 }

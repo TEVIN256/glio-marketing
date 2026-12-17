@@ -4,6 +4,8 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { NEXT_COOKIE, safeNext } from "@/lib/safe-next";
 import { serverDb } from "@/lib/server-db";
+import { pendingInstallAllowsSignUp, reservePendingZidInstall } from "@glio/sync";
+import { ZID_INSTALL_KEY_COOKIE } from "@/lib/oauth-state";
 import { mayCreateAccount } from "@/lib/signup-gate";
 import { requireUser, supabaseAsUser } from "@/lib/supabase/server";
 
@@ -54,13 +56,17 @@ export async function resendConfirmation(formData: FormData) {
 export async function signUp(formData: FormData) {
   const { email, password } = credentials(formData);
   if (password.length < 8) redirect("/login?mode=signup&e=signup");
-  if (!(await mayCreateAccount(serverDb(), email))) {
+  // A merchant who installed GLIO from the Zid App Market may create an account (ADR-079): the browser
+  // holds the install's one-time key, still open and not yet given to another account.
+  const installKey = (await cookies()).get(ZID_INSTALL_KEY_COOKIE)?.value ?? null;
+  const fromZid = await pendingInstallAllowsSignUp(serverDb(), installKey).catch(() => false);
+  if (!fromZid && !(await mayCreateAccount(serverDb(), email))) {
     console.info(JSON.stringify({ event: "sign_up_not_invited" }));
     redirect(withNext("/login?mode=signup&e=invite_only", safeNext(formData.get("next"))));
   }
   const origin = (await headers()).get("origin") ?? "";
   const supabase = await supabaseAsUser();
-  const { error } = await supabase.auth.signUp({
+  const { data, error } = await supabase.auth.signUp({
     email,
     password,
     options: { emailRedirectTo: `${origin}/auth/callback` },
@@ -69,6 +75,12 @@ export async function signUp(formData: FormData) {
     console.error(JSON.stringify({ event: "sign_up_failed", code: error.code ?? null, status: error.status ?? null }));
     const key = authErrorKey(error.code);
     redirect(withNext(`/login?mode=signup&e=${key === "auth" ? "signup" : key}`, safeNext(formData.get("next"))));
+  }
+  // The new account gets the Zid install, so the confirmation link can be opened on another device. Supabase
+  // answers a sign-up for an email that already has an account with a stand-in user without identities: no reservation then.
+  if (fromZid && installKey && data.user && (data.user.identities?.length ?? 0) > 0) {
+    await reservePendingZidInstall(serverDb(), installKey, data.user.id).catch((err) =>
+      console.error(JSON.stringify({ event: "zid_install_reserve_failed", code: (err as { code?: string }).code ?? null })));
   }
   // Remember where to go after the confirmation link (e.g. an invite page), for one day.
   const next = safeNext(formData.get("next"));

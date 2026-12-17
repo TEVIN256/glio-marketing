@@ -2,7 +2,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { DEMO_EXTERNAL_ID } from "@glio/connectors";
 import { addDays, todayIn } from "@glio/core";
 import { ClaudeCommentaryModel, ResendMailer, runScheduledReports } from "@glio/reports";
-import { VaultSecretStore, detectAlerts, purgeExpiredData, purgeExpiredPendingConnections, suggestForClients } from "@glio/sync";
+import { VaultSecretStore, detectAlerts, purgeExpiredData, purgeExpiredPendingConnections, purgeExpiredZidInstalls, suggestForClients, workspacesWithEndedPlan } from "@glio/sync";
 import { cronAuthorized } from "@/lib/cron-auth";
 import { notifyAlerts, notifyApprovals, notifyExpiringTokens } from "@/lib/notify-run";
 import { runOnboardingChecks } from "@/lib/onboarding";
@@ -33,6 +33,9 @@ export async function GET(request: NextRequest) {
   const today = todayIn("Asia/Riyadh");
   const yesterday = addDays(today, -1);
   const result: Record<string, unknown> = { today };
+  // Workspaces paid through Zid whose plan ended are paused: no syncing, reports or suggestions (ADR-079).
+  const paused = await workspacesWithEndedPlan(db).catch(() => new Set<string>());
+  if (paused.size) result.paused = paused.size;
 
   // 1. Refresh connected accounts
   const refreshed: Array<{ client: string; ok: boolean; code?: string }> = [];
@@ -44,6 +47,7 @@ export async function GET(request: NextRequest) {
       [DEMO_EXTERNAL_ID, platforms],
     );
     for (const c of clients) {
+      if (paused.has(c.workspace_id)) continue;
       try {
         await syncClientAds(db, c.workspace_id, c.client_id, addDays(yesterday, -6), yesterday, "scheduled");
         refreshed.push({ client: c.client_id, ok: true });
@@ -66,7 +70,7 @@ export async function GET(request: NextRequest) {
 
   // 2. Suggestions
   try {
-    const clients = await db.query("select id from public.clients");
+    const clients = (await db.query("select id, workspace_id from public.clients")).filter((c) => !paused.has(c.workspace_id));
     const out = await suggestForClients({ db, secrets: new VaultSecretStore(db) }, { clientIds: clients.map((c) => c.id), yesterday });
     result.suggestions = { created: out.reduce((n, r) => n + r.created.length, 0), errors: out.filter((r) => r.error).length };
   } catch (err) {
@@ -86,6 +90,7 @@ export async function GET(request: NextRequest) {
           db, mailer: new ResendMailer(env.resendApiKey()),
           model: env.anthropicConfigured() ? new ClaudeCommentaryModel() : null,
           from: env.reportsFrom(), replyTo: env.reportsReplyTo(), appUrl: env.appUrl(),
+          skipWorkspace: (workspaceId) => paused.has(workspaceId),
           refresh: async ({ workspaceId, clientId, period }) => {
             if (configuredAdPlatforms().length > 0) await syncClientAds(db, workspaceId, clientId, period.from, period.to);
           },
@@ -104,6 +109,7 @@ export async function GET(request: NextRequest) {
     result.purged = {
       ...(await purgeExpiredData(db)),
       pending_ad_connections: await purgeExpiredPendingConnections({ db, secrets: new VaultSecretStore(db) }),
+      zid_pending_installs: await purgeExpiredZidInstalls({ db, secrets: new VaultSecretStore(db) }),
     };
   } catch (err) {
     result.purged = { error: describeError(err).code };

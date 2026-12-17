@@ -191,12 +191,12 @@ export type StorePlatform = "zid" | "salla";
 type StoreTokens = ZidTokens | SallaTokens;
 
 /** The token bundle kept in the secret store (Vault) as JSON. Never in a table, never logged. */
-function packTokens(t: StoreTokens): string {
+export function packTokens(t: StoreTokens): string {
   return "managerToken" in t
     ? JSON.stringify({ authorization: t.authorization, managerToken: t.managerToken, refreshToken: t.refreshToken })
     : JSON.stringify({ accessToken: t.accessToken, refreshToken: t.refreshToken });
 }
-function unpackTokens(value: string): ZidTokens {
+export function unpackTokens(value: string): ZidTokens {
   const t = JSON.parse(value) as Partial<ZidTokens>;
   if (!t.authorization || !t.managerToken || !t.refreshToken) throw new Error("Stored store tokens are incomplete");
   return { authorization: t.authorization, managerToken: t.managerToken, refreshToken: t.refreshToken, expiresIn: null };
@@ -208,13 +208,16 @@ function unpackSallaTokens(value: string): SallaTokens {
 }
 const expiryOf = (t: StoreTokens) => (t.expiresIn ? new Date(Date.now() + t.expiresIn * 1000).toISOString() : null);
 
+/** Which Zid app issued a store's tokens (ADR-079): its keys refresh them. */
+export type ZidApp = "private" | "market";
+
 export type ConnectStoreArgs = {
   workspaceId: string;
   clientId: string;
   userId: string;
   /** From newSecretRef(platform). */
   secretRef: string;
-} & ({ platform: "zid"; store: ZidStore; tokens: ZidTokens } | { platform: "salla"; store: SallaStore; tokens: SallaTokens });
+} & ({ platform: "zid"; store: ZidStore; tokens: ZidTokens; zidApp: ZidApp } | { platform: "salla"; store: SallaStore; tokens: SallaTokens });
 
 /**
  * Attach a store to a client. Same store again: reconnected (new tokens). A store already
@@ -261,16 +264,18 @@ export async function connectStore(
       id = row!.id as string;
     }
     await q(
-      `insert into public.store_credentials (connection_id, workspace_id, secret_ref, expires_at, refreshed_at)
-       values ($1, $2, $3, $4, now())
-       on conflict (connection_id) do update set secret_ref = excluded.secret_ref, expires_at = excluded.expires_at, refreshed_at = now()`,
-      [id, args.workspaceId, args.secretRef, expiryOf(args.tokens)],
+      `insert into public.store_credentials (connection_id, workspace_id, secret_ref, expires_at, refreshed_at, zid_app)
+       values ($1, $2, $3, $4, now(), $5)
+       on conflict (connection_id) do update set secret_ref = excluded.secret_ref, expires_at = excluded.expires_at, refreshed_at = now(),
+                                                 zid_app = excluded.zid_app`,
+      [id, args.workspaceId, args.secretRef, expiryOf(args.tokens), args.platform === "zid" ? args.zidApp : null],
     );
     await q(
       `insert into public.audit_log (workspace_id, actor_kind, actor_user_id, action, entity_type, entity_id, metadata)
        values ($1::uuid, 'user', $2::uuid, 'store.connected', 'store_connection', $3::text, $4)`,
       [args.workspaceId, args.userId, id, JSON.stringify({
         platform: args.platform, external_store_id: args.store.externalId, client_id: args.clientId, reconnected: Boolean(sameStore),
+        ...(args.platform === "zid" ? { zid_app: args.zidApp } : {}),
       })],
     );
     return { id: id!, oldRef, reconnected: Boolean(sameStore) };
@@ -316,11 +321,12 @@ interface ConnectionRow {
   timezone: string | null;
   secret_ref: string;
   refreshed_at: string;
+  zid_app: ZidApp | null;
 }
 
 async function loadConnection(db: SqlExecutor, connectionId: string): Promise<ConnectionRow> {
   const [c] = await db.query(
-    `select s.id, s.workspace_id, s.client_id, s.platform, s.currency, s.timezone, c.secret_ref, c.refreshed_at
+    `select s.id, s.workspace_id, s.client_id, s.platform, s.currency, s.timezone, c.secret_ref, c.refreshed_at, c.zid_app
      from public.store_connections s join public.store_credentials c on c.connection_id = s.id where s.id = $1`,
     [connectionId],
   );
@@ -493,7 +499,8 @@ export async function syncStoreSales(
  * token lives 1 year; a refresh replaces the whole set, so the new set is stored at once).
  */
 export async function refreshStoreTokensIfDue(
-  deps: { db: SqlExecutor; secrets: SecretStore; refresh: (refreshToken: string) => Promise<ZidTokens> },
+  /** `app`: the Zid app that issued the tokens (ADR-079); its keys must be used. Missing = the private app (older rows). */
+  deps: { db: SqlExecutor; secrets: SecretStore; refresh: (refreshToken: string, app: ZidApp) => Promise<ZidTokens> },
   args: { connectionId: string; afterDays?: number; now?: Date },
 ): Promise<"refreshed" | "not_due"> {
   const c = await loadConnection(deps.db, args.connectionId);
@@ -502,7 +509,7 @@ export async function refreshStoreTokensIfDue(
   if (ageDays < (args.afterDays ?? STORE_REFRESH_AFTER_DAYS)) return "not_due";
   try {
     const current = unpackTokens(await deps.secrets.get(c.secret_ref));
-    const next = await deps.refresh(current.refreshToken);
+    const next = await deps.refresh(current.refreshToken, c.zid_app ?? "private");
     await deps.secrets.put(c.secret_ref, packTokens(next));
     await deps.db.query("update public.store_credentials set refreshed_at = now(), expires_at = coalesce($2, expires_at) where connection_id = $1",
       [c.id, expiryOf(next)]);

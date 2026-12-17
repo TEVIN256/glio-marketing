@@ -268,6 +268,8 @@ How it works: Activate opens Zid's permission page at once; the callback exchang
 
 Zid's documentation: docs.zid.sa → Public Apps OAuth Requirements, Test your app before you submit, Subscription and app events, Creating a plan.
 
+**Status (2026-12-17).** Partner account info@glioagency.org (partner 12217). Public app **"GLIO Marketing" / جليو**, app 9406, client ID 9242 ("GLIO" was taken by the private app 9052, which WAKE UP's connection uses: never edit or delete it). Category Tracking & Attribution, tag AI-Powered (remove it unless `ANTHROPIC_API_KEY` is set: the listing must not claim AI commentary while reports use the template). Scopes Orders read + Store Core Details read. App details saved with the texts, icon and a temporary Arabic cover image from `docs/zid-listing/` (real screenshots from a test client with synthetic figures replace it before review). Webhook group saved (10 events, header set). Vercel: the three variables set, diagnostics "set"; checked live: `/api/zid/events` answers 401 without the header, `/integrations/zid/install` redirects to Zid with client 9242. Next: plans with a trial, the Partnership onboarding (business type, contacts), bank account, agreement, dev-store test (step 7), screenshots, submit.
+
 ## Salla store connection (store sales, ADR-073)
 
 Read-only. One store per client (Zid or Salla). Connected to a Salla demo store only (2026-12-10); no GLIO client sells on Salla yet (they use Zid).

@@ -7,7 +7,7 @@ What GLIO gives you:
 • Real ROAS: your store's actual sales against your total spend across all channels, not just what each ad platform claims.
 • Break-even: enter your profit margin and GLIO tells you the lowest return you need to avoid a loss, and checks every campaign against it.
 • Daily email alerts: when orders stop or drop sharply, or your return falls below break-even.
-• Ready weekly and monthly reports in Arabic or English, with a comparison to the previous period, your top campaigns, and AI-written commentary. Every number comes from your ad platforms and your store; none is made up.
+• Ready weekly and monthly reports in Arabic or English, with a comparison to the previous period, your top campaigns, and a written summary of the figures. Every number comes from your ad platforms and your store; none is made up.
 • Hijri dates, and season comparisons (Ramadan, Eid) by Hijri date.
 
 Your privacy and your account:

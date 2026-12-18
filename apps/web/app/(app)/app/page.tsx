@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { findPendingZidInstall } from "@glio/sync";
 import { getDict } from "@/lib/i18n";
 import { serverDb } from "@/lib/server-db";
 import { requireUser } from "@/lib/supabase/server";
@@ -35,6 +36,12 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
   const { t } = await getDict();
   const { supabase, user } = await requireUser();
   const q = await searchParams;
+  // An account created from a Zid App Market install that isn't finished yet (the confirmation link
+  // lands here, possibly in another browser): back to the setup page, which keeps the store (ADR-079).
+  // Only the install reserved for this account, not the browser's cookie: someone who already uses
+  // GLIO and left an install half-way isn't sent away from their home page for a week.
+  const zidPending = await findPendingZidInstall(serverDb(), { key: null, userId: user.id }).catch(() => null);
+  if (zidPending && !zidPending.storeHasWorkspace) redirect("/integrations/zid/setup");
   const [{ data: workspaces }, { data: clients }, canCreate] = await Promise.all([
     supabase.from("workspaces").select("id, name, kind, created_at").order("created_at"),
     supabase.from("clients").select("id, workspace_id"),

@@ -10,7 +10,7 @@ import { describeError } from "@/lib/errors";
 import { ZID_INSTALL_KEY_COOKIE } from "@/lib/oauth-state";
 import { serverDb } from "@/lib/server-db";
 import { syncClientStore } from "@/lib/store";
-import { requireUser } from "@/lib/supabase/server";
+import { requireUser, supabaseAsUser } from "@/lib/supabase/server";
 
 const SETUP = "/integrations/zid/setup";
 
@@ -74,4 +74,13 @@ export async function connectZidInstallToClient(formData: FormData) {
     redirect(`${SETUP}?e=${encodeURIComponent(d.code)}`);
   }
   return finish(ws, client, startedAt);
+}
+
+/**
+ * "Not you?": sign out and come back to this page. The browser keeps the install's key cookie, so the
+ * store is still there for the right person to create an account or sign in.
+ */
+export async function signOutToZidSetup() {
+  await (await supabaseAsUser()).auth.signOut();
+  redirect(SETUP);
 }

@@ -83,6 +83,8 @@ describe("installing from the Zid App Market", () => {
     expect(await pendingInstallAllowsSignUp(exec, "made-up")).toBe(false);
     expect(await findPendingZidInstall(exec, { key: "made-up" })).toBeNull();
     expect(await findPendingZidInstall(exec, { key })).toMatchObject({ storeId: "9001", storeName: "Test Store Zid", storeHasWorkspace: false });
+    // The home page looks up by account only (no cookie): an unreserved install isn't anyone's yet.
+    expect(await findPendingZidInstall(exec, { key: null, userId: merchant })).toBeNull();
   });
 
   it("the new account is reserved the install: found on another device, not by anyone else, and no second sign-up", async () => {
@@ -90,6 +92,7 @@ describe("installing from the Zid App Market", () => {
     expect(await reservePendingZidInstall(exec, key, stranger)).toBe(false);
     expect(await pendingInstallAllowsSignUp(exec, key)).toBe(false);
     expect(await findPendingZidInstall(exec, { userId: merchant })).toMatchObject({ storeId: "9001" });
+    expect(await findPendingZidInstall(exec, { key: null, userId: merchant })).toMatchObject({ storeId: "9001" });
     expect(await findPendingZidInstall(exec, { key, userId: stranger })).toBeNull();
     expect(await findPendingZidInstall(exec, { userId: stranger })).toBeNull();
   });

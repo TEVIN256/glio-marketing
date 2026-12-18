@@ -16,7 +16,7 @@ export interface SidebarProps {
   lang: "ar" | "en";
   email: string;
   workspaces: SidebarWorkspace[];
-  labels: { home: string; workspaces: string; clients: string; allClients: string; switchLang: string; signOut: string; website: string; approvals: string; team: string; activity: string };
+  labels: { home: string; workspaces: string; clients: string; allClients: string; switchLang: string; signOut: string; signIn: string; website: string; approvals: string; team: string; activity: string };
 }
 
 const MAX_CLIENTS = 8;
@@ -91,10 +91,17 @@ export function Sidebar({ lang, email, workspaces, labels }: SidebarProps) {
           <button type="submit" className="sidebar-btn" lang={lang === "ar" ? "en" : "ar"}>{labels.switchLang}</button>
         </form>
         <a className="sidebar-link" href="/">{labels.website}</a>
-        <a className="sidebar-user" href="/account" dir="ltr" title={email}>{email}</a>
-        <form action={signOut}>
-          <button type="submit" className="sidebar-btn">{labels.signOut}</button>
-        </form>
+        {email ? (
+          <>
+            <a className="sidebar-user" href="/account" dir="ltr" title={email}>{email}</a>
+            <form action={signOut}>
+              <button type="submit" className="sidebar-btn">{labels.signOut}</button>
+            </form>
+          </>
+        ) : (
+          // Public pages inside the app shell (the Zid setup page) seen by someone not signed in.
+          <a className="button sidebar-btn" href="/login">{labels.signIn}</a>
+        )}
       </div>
     </aside>
   );

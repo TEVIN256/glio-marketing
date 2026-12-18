@@ -5,7 +5,7 @@ import { getDict } from "@/lib/i18n";
 import { ZID_INSTALL_KEY_COOKIE } from "@/lib/oauth-state";
 import { serverDb } from "@/lib/server-db";
 import { requireUser, supabaseAsUser } from "@/lib/supabase/server";
-import { connectZidInstallToClient, createWorkspaceFromZid } from "./actions";
+import { connectZidInstallToClient, createWorkspaceFromZid, signOutToZidSetup } from "./actions";
 
 // Finishing runs the store's first sync (up to ~40 s) before the redirect.
 export const maxDuration = 60;
@@ -40,6 +40,21 @@ export default async function ZidSetup({ searchParams }: { searchParams: Promise
   const key = (await cookies()).get(ZID_INSTALL_KEY_COOKIE)?.value ?? null;
   const pending = await findPendingZidInstall(serverDb(), { key, userId: signedIn?.user.id ?? null }).catch(() => null);
   if (!pending) {
+    // Already finished (e.g. this page reloaded in another tab after "Create the workspace"): point to
+    // the workspace paid through Zid that this person belongs to, instead of "no open installation".
+    const { data: billed } = signedIn
+      ? await signedIn.supabase.from("workspace_billing").select("workspace_id, workspaces(name)").eq("source", "zid").limit(1)
+      : { data: null };
+    const done = billed?.[0] as { workspace_id: string; workspaces: { name: string } | { name: string }[] | null } | undefined;
+    if (done && !error) {
+      const w = Array.isArray(done.workspaces) ? done.workspaces[0] : done.workspaces;
+      return (
+        <Shell title={t.zidSetupDoneTitle}>
+          <p>{t.zidSetupDone.replace("{workspace}", w?.name ?? "GLIO")}</p>
+          <p><a className="button" href={`/w/${done.workspace_id}`}>{t.zidSetupOpen}</a></p>
+        </Shell>
+      );
+    }
     return (
       <Shell title={t.zidSetupTitle}>
         {error}
@@ -112,7 +127,10 @@ export default async function ZidSetup({ searchParams }: { searchParams: Promise
           </ul>
         </div>
       )}
-      <p className="muted">{t.zidSetupSignedInAs.replace("{email}", user.email ?? "")} <a href="/account">{t.zidSetupNotYou}</a></p>
+      <form action={signOutToZidSetup} className="row">
+        <span className="muted">{t.zidSetupSignedInAs.replace("{email}", user.email ?? "")}</span>
+        <button type="submit" className="link-button">{t.zidSetupNotYou}</button>
+      </form>
     </Shell>
   );
 }

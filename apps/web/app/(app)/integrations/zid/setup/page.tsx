@@ -32,7 +32,9 @@ export default async function ZidSetup({ searchParams }: { searchParams: Promise
     return (
       <Shell title={t.zidSetupReconnectedTitle}>
         <p>{t.zidSetupReconnected}</p>
-        <p><a className="button" href="/app">{t.zidSetupOpen}</a></p>
+        <p>{signedIn
+          ? <a className="button" href="/app">{t.zidSetupOpen}</a>
+          : <a className="button" href="/login?next=%2Fapp">{t.signIn}</a>}</p>
       </Shell>
     );
   }

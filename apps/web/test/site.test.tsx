@@ -44,6 +44,7 @@ describe("website text", () => {
     const html = renderToStaticMarkup(<SiteFooter lang="ar" s={site.ar} />);
     expect(html).toContain('href="/privacy"');
     expect(html).toContain('href="/terms"');
+    expect(html).toContain('href="/support"');
     expect(html).toContain(COMPANY.tradeNameAr);
     if (COMPANY.crNumber) expect(html).toContain(COMPANY.crNumber);
   });
@@ -97,3 +98,20 @@ describe("cron authorization", () => {
   });
 });
 
+
+describe("support page (the Zid listing's support channel)", () => {
+  it("is public, like the privacy policy and terms", () => {
+    expect(isPublicPath("/support")).toBe(true);
+    expect(isPublicPath("/supportx")).toBe(false);
+  });
+  it("gives the support email and answers the same questions in both languages", () => {
+    for (const lang of ["ar", "en"] as const) {
+      expect(fill(site[lang].supportIntro, lang)).toContain(COMPANY.email);
+      expect(site[lang].supportEmailBody).toContain("\n");
+      expect(site[lang].supportFaq).toHaveLength(8);
+    }
+    // The trial length stated must match the Zid plan (14 days) in both languages.
+    expect(site.en.supportFaq[1]!.paragraphs.join(" ")).toContain("14-day");
+    expect(site.ar.supportFaq[1]!.paragraphs.join(" ")).toContain("14 يومًا");
+  });
+});

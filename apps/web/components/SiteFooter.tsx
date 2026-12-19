@@ -1,6 +1,6 @@
 import { COMPANY, type SiteText, fill } from "@/lib/site";
 
-/** Public site footer: brand and the legal entity that owns it, CR number, email, legal links. */
+/** Public site footer: brand and the legal entity that owns it, CR number, email, legal links, support. */
 export function SiteFooter({ lang, s }: { lang: "ar" | "en"; s: SiteText }) {
   const year = new Date().getUTCFullYear();
   return (
@@ -9,6 +9,7 @@ export function SiteFooter({ lang, s }: { lang: "ar" | "en"; s: SiteText }) {
         <a href="/">{s.navHome}</a>
         <a href="/privacy">{s.navPrivacy}</a>
         <a href="/terms">{s.navTerms}</a>
+        <a href="/support">{s.navSupport}</a>
         <a href={`mailto:${COMPANY.email}`} dir="ltr">{COMPANY.email}</a>
       </nav>
       <p className="muted">

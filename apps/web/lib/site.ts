@@ -1,5 +1,5 @@
 /**
- * The public company website (glioagency.org): home, privacy policy, terms.
+ * The public company website (glioagency.org): home, privacy policy, terms, support.
  * Company facts live in COMPANY; a field left null is not shown anywhere.
  * The public brand is "GLIO"; the legal entity that owns it is named next to it
  * (footer, about, privacy and terms), so platforms (e.g. TikTok's developer review)
@@ -37,6 +37,7 @@ export const site = {
     navDemo: "اطلب عرضًا",
     navPrivacy: "سياسة الخصوصية",
     navTerms: "الشروط والأحكام",
+    navSupport: "الدعم",
     switchLang: "English",
     signIn: "تسجيل الدخول",
     eyebrow: "عمليات إعلانية · المملكة العربية السعودية",
@@ -212,6 +213,48 @@ export const site = {
         paragraphs: ["لأي سؤال عن الخصوصية: {email}."],
       },
     ] as Section[],
+    supportTitle: "الدعم",
+    supportIntro: "نساعدك في تثبيت جليو من متجر تطبيقات زد، وربط حساباتك الإعلانية، وفهم أرقامك. راسلنا على {email} وسنرد عليك بالبريد.",
+    supportCta: "راسل فريق الدعم",
+    supportEmailSubject: "طلب دعم: جليو",
+    supportEmailBody: "اسم المتجر:\nرقم المتجر في زد:\nما الذي حدث:\n",
+    supportIncludeTitle: "ليسهل علينا مساعدتك، اذكر في رسالتك:",
+    supportInclude: ["اسم متجرك ورقمه في زد", "ما الذي حاولت فعله وما الذي ظهر لك", "صورة للشاشة إن أمكن"],
+    supportFaqTitle: "أسئلة شائعة",
+    supportFaq: [
+      {
+        heading: "كيف أثبّت جليو على متجري في زد؟",
+        paragraphs: ["من متجر تطبيقات زد افتح «جليو» (GLIO Marketing) واشترك، ثم وافق على الصلاحيات. تنتقل بعدها إلى صفحة إعداد جليو: أنشئ حسابك أو سجّل الدخول، فتُنشأ مساحة عملك وتُربط مبيعات متجرك تلقائيًا."],
+      },
+      {
+        heading: "كيف تعمل التجربة المجانية والفوترة؟",
+        paragraphs: ["تبدأ بتجربة مجانية مدتها 14 يومًا، ثم يُحسب الاشتراك الشهري عبر زد بالسعر الظاهر في متجر التطبيقات. الدفع والفواتير تتم في زد، ولا يرى جليو بيانات بطاقتك."],
+      },
+      {
+        heading: "لم تصلني رسالة تأكيد البريد",
+        paragraphs: ["تحقّق من مجلد الرسائل غير المرغوب فيها. إذا كان لبريدك حساب في جليو من قبل فلن تصلك رسالة جديدة: سجّل الدخول بدلًا من إنشاء حساب. ويمكنك طلب الرسالة مرة أخرى من صفحة تسجيل الدخول («إعادة إرسال رسالة التأكيد»)."],
+      },
+      {
+        heading: "تظهر لي رسالة «لا يوجد تثبيت مفتوح من زد»",
+        paragraphs: ["أكمل الإعداد في المتصفح نفسه الذي فتحت منه التطبيق من زد. إذا انتقلت إلى متصفح أو جهاز آخر، افتح التطبيق مرة أخرى من «تطبيقاتي» في زد."],
+      },
+      {
+        heading: "لماذا تختلف مبيعاتي في جليو عن لوحة زد؟",
+        paragraphs: ["يحسب جليو الطلبات بحسب يوم إنشاء الطلب بتوقيت متجرك، بالإجمالي الذي يذكره زد (شامل الضريبة والشحن). الطلبات الملغاة لا تُحتسب، والاسترداد الكامل يُخصم في يوم الطلب. تُحدَّث المبيعات كل صباح، ويمكنك تحديثها فورًا بزر «مزامنة مبيعات المتجر»."],
+      },
+      {
+        heading: "كيف أربط حساباتي الإعلانية؟",
+        paragraphs: ["من صفحة متجرك في جليو اختر المنصة الإعلانية وسجّل الدخول إليها ووافق على الصلاحيات. يقرأ جليو أرقام الإعلانات، ولا يغيّر أي حملة أو ميزانية دون موافقتك."],
+      },
+      {
+        heading: "كيف ألغي الاشتراك؟",
+        paragraphs: ["ألغِ الاشتراك أو احذف التطبيق من «تطبيقاتي» في زد. تتوقف مزامنة مبيعات المتجر، وتتوقف مساحة العمل عند انتهاء الاشتراك. وإذا ثبّتّ التطبيق مرة أخرى يعود الربط تلقائيًا."],
+      },
+      {
+        heading: "بياناتي وحذفها",
+        paragraphs: ["يقرأ جليو مبيعات متجرك فقط ولا يعدّل متجرك أو طلباتك، ولا نحفظ بيانات عملائك (الأسماء والجوالات والعناوين). لحذف بياناتك راسلنا على {email}. التفاصيل في سياسة الخصوصية."],
+      },
+    ] as Section[],
     termsTitle: "الشروط والأحكام",
     termsIntro:
       "تنظّم هذه الشروط استخدامك لموقع {domain} ومنصة غليو المقدَّمة من {tradeName} ({legalName}، سجل تجاري {cr}). باستخدامك الخدمة فإنك توافق على هذه الشروط.",
@@ -269,6 +312,7 @@ export const site = {
     navDemo: "Ask for a demo",
     navPrivacy: "Privacy policy",
     navTerms: "Terms of service",
+    navSupport: "Support",
     switchLang: "العربية",
     signIn: "Sign in",
     eyebrow: "Ad operations · Saudi Arabia",
@@ -442,6 +486,48 @@ export const site = {
       {
         heading: "Contact",
         paragraphs: ["For any privacy question: {email}."],
+      },
+    ] as Section[],
+    supportTitle: "Support",
+    supportIntro: "We help you install GLIO from the Zid App Market, connect your ad accounts and understand your figures. Email us at {email} and we'll reply by email.",
+    supportCta: "Email support",
+    supportEmailSubject: "Support request: GLIO",
+    supportEmailBody: "Store name:\nZid store number:\nWhat happened:\n",
+    supportIncludeTitle: "To help us help you, include:",
+    supportInclude: ["Your store's name and its Zid store number", "What you tried to do and what you saw", "A screenshot, if you can"],
+    supportFaqTitle: "Frequently asked questions",
+    supportFaq: [
+      {
+        heading: "How do I install GLIO on my Zid store?",
+        paragraphs: ["In the Zid App Market, open GLIO Marketing, subscribe and approve the permissions. You then land on GLIO's setup page: create your account or sign in, and your workspace is created with your store's sales connected automatically."],
+      },
+      {
+        heading: "How do the free trial and billing work?",
+        paragraphs: ["You start with a 14-day free trial; after that the monthly plan is billed through Zid at the price shown in the App Market. Payment and invoices are handled by Zid; GLIO never sees your card details."],
+      },
+      {
+        heading: "I didn't get the confirmation email",
+        paragraphs: ["Check your spam or junk folder. If your email already has a GLIO account, no new email is sent: sign in instead of creating an account. You can also ask for it again on the sign-in page (\"Resend confirmation email\")."],
+      },
+      {
+        heading: "I see \"There's no open Zid installation\"",
+        paragraphs: ["Finish the setup in the same browser you opened the app from in Zid. If you switched to another browser or device, open the app again from My apps in Zid."],
+      },
+      {
+        heading: "Why do my sales in GLIO differ from the Zid dashboard?",
+        paragraphs: ["GLIO counts orders by the day they were placed, in your store's time zone, at the total Zid reports (including VAT and shipping). Cancelled orders are left out and full refunds are deducted on the order's day. Sales refresh every morning, and \"Sync store sales\" updates them right away."],
+      },
+      {
+        heading: "How do I connect my ad accounts?",
+        paragraphs: ["On your store's page in GLIO, choose the ad platform, sign in to it and approve the permissions. GLIO reads your ad figures and never changes a campaign or budget without your approval."],
+      },
+      {
+        heading: "How do I cancel?",
+        paragraphs: ["Cancel the subscription or remove the app from My apps in Zid. Store sales stop syncing and the workspace pauses when the plan ends. If you install the app again, the connection comes back automatically."],
+      },
+      {
+        heading: "My data and deleting it",
+        paragraphs: ["GLIO only reads your store's sales and never changes your store or orders, and we don't keep your customers' details (names, phone numbers, addresses). To delete your data, email {email}. Details are in the privacy policy."],
       },
     ] as Section[],
     termsTitle: "Terms of service",

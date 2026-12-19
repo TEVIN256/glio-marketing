@@ -28,12 +28,12 @@ Documentation links (up to three): `https://www.glioagency.org/privacy`, `https:
 
 ## Demo video (English, unlisted YouTube)
 
-Record the screen in one take, about 2–3 minutes, with GLIO switched to **English** and a browser window wide enough to show the **address bar** the whole time. Use a test client with a synthetic name (e.g. "Test Client A1"); don't show other clients, emails or passwords on screen.
+Record the screen in one take, about 2–3 minutes, with GLIO switched to **English** and a browser window wide enough to show the **address bar** the whole time. Use the agency's own Google Ads account, connected to a GLIO client named "GLIO Demo". The account picker lists every account the Google login can reach: if that includes client accounts, pick only the agency's own on camera and don't zoom in on the others; don't show emails or passwords. Do a dry run first (connect once, compare 7 days of figures with the Google Ads UI: this is also GLIO's first real-account Google Ads test), then record.
 
 1. Open https://www.glioagency.org, show the home page and the Privacy link (scroll to "Google Ads data" for a few seconds).
 2. Sign in to GLIO (the password typed off screen or masked), open the test client.
 3. Click **Connect Google Ads**.
-4. Google's sign-in and consent screen: pause so the **app name GLIO** and the **address bar with `client_id=…apps.googleusercontent.com`** are readable. Show the Google Ads permission Google lists, then click Continue / Allow. While the app is unverified, Google first shows its warning screen; record the video after brand verification if possible, or click through the warning and keep going.
+4. Google's sign-in and consent screen: pause so the **app name GLIO** and the **address bar with `client_id=…apps.googleusercontent.com`** are readable. Show the Google Ads permission Google lists, then click Continue / Allow. Until the data-access review passes, Google first shows its "hasn't verified this app" screen; that is expected in the video: click Advanced → Go to glioagency.org and keep going.
 5. Back in GLIO: the account picker lists the Google Ads accounts; select one and save.
 6. The client page: the Google Ads card with the connected account, the read-only note, and the campaign figures (cost, impressions, clicks, conversions, conversion value) after the sync. Point out that GLIO only reads figures.
 7. Show **Disconnect** on the Google Ads card (no need to click it), and say that access can also be removed in the Google Account.

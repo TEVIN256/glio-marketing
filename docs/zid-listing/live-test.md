@@ -1,0 +1,47 @@
+# Zid live testing session: run sheet
+
+Zid's "Testing | Subscription Apps" call for GLIO Marketing (app 9406): Tuesday 2026-12-22, 13:00–13:30 Riyadh, Google Meet (link in the booking email at info@glioagency.org). Zid's reviewers check the items in Zid's docs "Submit your app for review" and "Test your app" (both summarised below). Keep this page open during the call.
+
+## 30 minutes before
+
+- Laptop on power, Chrome updated, other tabs closed (no client data, no Vercel, no Supabase, no secrets on screen). Share **one window**, not the whole screen.
+- Window 1, Zid: Partner Dashboard → GLIO Marketing (9406), and in a second tab the **GLIO Test Store** (3316101) merchant dashboard → Apps.
+- Window 2, GLIO: https://www.glioagency.org, signed in as the GLIO Test Store account; switch the language to match the call (Arabic by default).
+- Check https://www.glioagency.org/support opens.
+- Decide the install demo:
+  - **A. Reinstall (recommended):** uninstall GLIO Marketing from GLIO Test Store about 10 minutes before the call. On the call: Install → permission page → "Your store is reconnected" → the store page. Shows the full install path with no account creation step.
+  - **B. New merchant:** only if they ask to see sign-up. Needs a store GLIO has never seen; their own test store is best (they install, create a GLIO account with their email, confirm it, create the workspace).
+
+## Demo order (about 15 minutes)
+
+1. **Listing.** Zid App Market → GLIO Marketing: names, description, screenshots, plan جليو الشهري (299 SAR, 14-day trial).
+2. **Install.** Select the plan (trial) → **Activate** → Zid's permission page straight away (no GLIO sign-up or login before it) → shows the two scopes: *Store Core Details: read* and *Orders: read*.
+3. **Back in GLIO.** Reconnect page (A) or the setup page "Zid store connected — GLIO setup required" (B): create account or sign in → *Create the workspace*. The store is identified by OAuth; the merchant never types a store ID, URL or token.
+4. **Store page.** Daily Zid sales for the last 30 days, orders, refunds; Arabic/English switch; Asia/Riyadh days.
+5. **Open app.** From the Zid dashboard, *Open app* → https://www.glioagency.org/app → the merchant's workspace (sign-in screen first if the session expired).
+6. **Support.** Sidebar "Support" → https://www.glioagency.org/support (FAQ, email). Footer links: privacy, terms.
+7. **Uninstall** (if asked): Zid → Apps → uninstall → GLIO shows the store as "needs reconnecting" and the workspace's plan as ended; GLIO's keys for the store are deleted. Install again → reconnected without any step in GLIO.
+8. **Webhook log.** Partner Dashboard → GLIO Marketing → Webhooks: install / uninstall / subscription events answered 200.
+
+## Likely questions and short answers
+
+- **Why these scopes?** GLIO only reads order totals to show daily store sales next to ad spend and real ROAS. It never writes to the store. Customer names, phones, emails and addresses are removed before saving.
+- **Subscription events?** All 10 are subscribed: application authorized, install, uninstall; subscription active, warning, suspended, expired, renew, upgrade, refunded. Suspended, expired, refunded, uninstalled, or an end date more than a day past pauses the merchant's GLIO workspace; renewing in Zid brings it back. Events are read by `event_name`. Each event updates the store's one record (keyed by store), so a repeated event doesn't create a duplicate.
+- **Trial ending?** At the end of the 14 days Zid charges or ends the subscription; GLIO follows the event (active/renew keeps access, expired/suspended pauses).
+- **Upgrade / downgrade?** One plan today, which gives the full product; an upgrade event is recorded and access continues.
+- **Declined permission?** Zid doesn't call GLIO; trying again works and doesn't create a duplicate store.
+- **Webhook security?** Secret in the `X-Glio-Webhook-Secret` header, never in the URL; without it the endpoint answers 401.
+- **Token refresh?** GLIO refreshes the Zid tokens itself on a schedule, well before they expire; the merchant does nothing.
+- **Price elsewhere?** GLIO's website shows no separate self-serve price; it says the plan is billed through Zid at the App Market price.
+- **VAT?** The merchant price includes Zid's 15% VAT; GLIO is not VAT-registered and its partnership details say so.
+- **Ad accounts (TikTok, Snapchat, Google)?** The merchant connects their own ad accounts inside GLIO with the platform's sign-in; reviewers don't need one to test the Zid side. Google's sign-in currently shows Google's "unverified app" notice; GLIO is preparing Google's app verification.
+- **AI?** AI commentary isn't part of the listing.
+- **Support channel?** https://www.glioagency.org/support and info@glioagency.org. If they want it in the listing's Support channel URL field: Withdraw to edit → App details → Support & Policies → that URL → Save → resubmit.
+
+## If something fails on the call
+
+Note the step, the time and the message on screen, say we'll fix and resubmit, and move on. Don't change settings in Zid or Vercel during the call.
+
+## Result
+
+- (fill in after the call)

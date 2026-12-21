@@ -9,19 +9,20 @@ Zid's "Testing | Subscription Apps" call for GLIO Marketing (app 9406): Tuesday 
 - Window 2, GLIO: https://www.glioagency.org, signed in as the GLIO Test Store account; switch the language to match the call (Arabic by default).
 - Check https://www.glioagency.org/support opens.
 - Decide the install demo:
-  - **A. Reinstall (recommended):** uninstall GLIO Marketing from GLIO Test Store about 10 minutes before the call. On the call: Install → permission page → "Your store is reconnected" → the store page. Shows the full install path with no account creation step.
+  - **A. Reinstall (chosen 2026-12-21):** uninstall GLIO Marketing from GLIO Test Store about 10 minutes before the call. On the call: Install → permission page → "Your store is reconnected" → the store page. Shows the full install path with no account creation step.
   - **B. New merchant:** only if they ask to see sign-up. Needs a store GLIO has never seen; their own test store is best (they install, create a GLIO account with their email, confirm it, create the workspace).
 
 ## Demo order (about 15 minutes)
 
 1. **Listing.** Zid App Market → GLIO Marketing: names, description, screenshots, plan جليو الشهري (299 SAR, 14-day trial).
-2. **Install.** Select the plan (trial) → **Activate** → Zid's permission page straight away (no GLIO sign-up or login before it) → shows the two scopes: *Store Core Details: read* and *Orders: read*.
-3. **Back in GLIO.** Reconnect page (A) or the setup page "Zid store connected — GLIO setup required" (B): create account or sign in → *Create the workspace*. The store is identified by OAuth; the merchant never types a store ID, URL or token.
-4. **Store page.** Daily Zid sales for the last 30 days, orders, refunds; Arabic/English switch; Asia/Riyadh days.
-5. **Open app.** From the Zid dashboard, *Open app* → https://www.glioagency.org/app → the merchant's workspace (sign-in screen first if the session expired).
-6. **Support.** Sidebar "Support" → https://www.glioagency.org/support (FAQ, email). Footer links: privacy, terms.
-7. **Uninstall** (if asked): Zid → Apps → uninstall → GLIO shows the store as "needs reconnecting" and the workspace's plan as ended; GLIO's keys for the store are deleted. Install again → reconnected without any step in GLIO.
-8. **Webhook log.** Partner Dashboard → GLIO Marketing → Webhooks: install / uninstall / subscription events answered 200.
+2. **Before installing, show the uninstalled state:** in GLIO the store reads "needs reconnecting" and the workspace's plan reads ended (that is the uninstall handling).
+3. **Install.** Select the plan (trial) → **Activate** → Zid's permission page straight away (no GLIO sign-up or login before it) → shows the two scopes: *Store Core Details: read* and *Orders: read*.
+4. **Back in GLIO.** Reconnect page (A) or the setup page "Zid store connected — GLIO setup required" (B): create account or sign in → *Create the workspace*. The store is identified by OAuth; the merchant never types a store ID, URL or token.
+5. **Store page.** Daily Zid sales for the last 30 days, orders, refunds; Arabic/English switch; Asia/Riyadh days.
+6. **Open app.** From the Zid dashboard, *Open app* → https://www.glioagency.org/app → the merchant's workspace (sign-in screen first if the session expired).
+7. **Support.** Sidebar "Support" → https://www.glioagency.org/support (FAQ, email). Footer links: privacy, terms.
+8. **Uninstall** (if asked): Zid → Apps → uninstall → GLIO shows the store as "needs reconnecting" and the workspace's plan as ended; GLIO's keys for the store are deleted. Install again → reconnected without any step in GLIO.
+9. **Webhook log.** Partner Dashboard → GLIO Marketing → Webhooks: install / uninstall / subscription events answered 200.
 
 ## Likely questions and short answers
 

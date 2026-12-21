@@ -44,3 +44,4 @@ Upload to YouTube Studio as **Unlisted** and paste the link in the verification 
 
 - 2026-12-19: kit prepared; not submitted.
 - 2026-12-21: Search Console domain property `glioagency.org` added and **auto-verified** (existing `google-site-verification` TXT record, "Domain name provider"). Keep that record.
+- 2026-12-21: Branding verified (automated) and **published**, no logo (a logo can be added after data-access verification; it needs brand re-verification).

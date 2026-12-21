@@ -14,7 +14,7 @@ Source: developers.google.com → Identity → OAuth 2.0 → Production readines
 ## Steps (owner, in Google Cloud console, project GLIO)
 
 1. **Search Console** (search.google.com/search-console, signed in as info@glioagency.org): the domain property `glioagency.org` is listed and verified. If not, add it; Google gives a TXT value to add in DNS (adding a TXT record leaves the email records alone).
-2. **Google Auth Platform → Branding:** app name `GLIO`, user support email info@glioagency.org, home page `https://www.glioagency.org`, privacy `https://www.glioagency.org/privacy`, terms `https://www.glioagency.org/terms`, authorized domain `glioagency.org`, developer contact info@glioagency.org. Logo optional; add it now or never during review (a later change needs brand re-verification). If a logo is used: `docs/zid-listing/glio-icon-250.png` scaled to 120×120 px (square, PNG, under 1 MB).
+2. **Google Auth Platform → Branding:** app name `GLIO`, user support email info@glioagency.org, home page `https://www.glioagency.org`, privacy `https://www.glioagency.org/privacy`, terms `https://www.glioagency.org/terms`, authorized domain `glioagency.org`, developer contact info@glioagency.org. Logo optional; add it now or never during review (a later change needs brand re-verification). If a logo is used: `docs/google-verification-logo-120.png` (the Zid icon scaled to 120×120 px).
 3. **Data Access:** only `.../auth/adwords`. Remove anything else.
 4. **Clients:** only "GLIO web". Delete any test client.
 5. **Verification Center → Prepare for verification / Submit:** brand first, then data access, using the justification and the video below.

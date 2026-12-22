@@ -62,7 +62,8 @@ describe("StoreCard", () => {
     };
     const html = renderToStaticMarkup(<StoreCard view={fresh} t={dict.en} lang="en" canManage {...props} />);
     expect(html).toContain(dict.en.storeTodayTitle);
-    expect(html).toContain("Orders 1");
+    expect(html).toContain('<div class="today-value"><span class="num">1</span></div>'); // today's orders in their own box
+    expect(html).toContain(dict.en.storePeriodTitle);
     expect(html).toContain("115.00");
     expect(html).toContain("Provisional");
     expect(html).toContain("synced successfully");

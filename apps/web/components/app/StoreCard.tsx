@@ -91,6 +91,19 @@ export function StoreCard({
         <p className="notice error" role="alert">{t.storeError} {hintFor(c.lastErrorCode, lang)} <code className="num">({c.lastErrorCode})</code></p>
       )}
 
+      {view.today && (
+        <>
+          <p className="small"><strong>{t.storeTodayTitle}</strong>{" "}
+            <span className="muted">{t.storeTodayChecked} <span className="num">{dt(view.today.checkedAt)}</span> · {t.storeTodayNote}</span></p>
+          <div className="profit-grid" role="status">
+            <div className="today-tile"><div className="kpi-label">{t.storeOrders}</div>
+              <div className="today-value"><span className="num">{view.today.orders}</span></div></div>
+            <div className="today-tile"><div className="kpi-label">{t.storeNetSales}</div>
+              <div className="today-value"><span className="num">{formatMoney(String(view.today.netMinor), view.today.currency, lang)}</span></div></div>
+          </div>
+          <p className="small"><strong>{t.storePeriodTitle}</strong></p>
+        </>
+      )}
       <div className="profit-grid">
         <div className="today-tile"><div className="kpi-label">{t.storeOrders}</div>
           <div className="today-value"><span className="num">{view.orders}</span></div></div>
@@ -104,14 +117,6 @@ export function StoreCard({
         {t.storeCancelled} <span className="num">{view.cancelledOrders}</span>
         {view.partiallyRefundedOrders > 0 && <> · {t.storePartial.replace("{n}", String(view.partiallyRefundedOrders))}</>}
       </p>
-      {view.today && (
-        <p className="small" role="status">
-          <strong>{t.storeTodayTitle}</strong>{" "}
-          {t.storeTodayLine.replace("{n}", String(view.today.orders))}{" "}
-          <span className="num">{formatMoney(String(view.today.netMinor), view.today.currency, lang)}</span>
-          <span className="muted"> · {t.storeTodayChecked} <span className="num">{dt(view.today.checkedAt)}</span> · {t.storeTodayNote}</span>
-        </p>
-      )}
       {c.lastSyncedAt && !c.lastErrorCode && view.orders === 0 && view.daysWithData === view.periodDays && (
         <p className="notice" role="status">{t.storeNoOrders}</p>
       )}

@@ -2,6 +2,16 @@
 
 Zid's "Testing | Subscription Apps" call for GLIO Marketing (app 9406): Tuesday 2026-12-22, 13:00–13:30 Riyadh, Google Meet (link in the booking email at info@glioagency.org). Zid's reviewers check the items in Zid's docs "Submit your app for review" and "Test your app" (both summarised below). Keep this page open during the call.
 
+## Opening (30 seconds)
+
+- العربية: «جليو منصة سعودية لتقارير الإعلانات. يربط التاجر متجره في زد وحسابات إعلاناته في تيك توك وسناب شات، فيرى مبيعاته اليومية بجانب إنفاقه الإعلاني والعائد الحقيقي ونقطة التعادل، مع تنبيهات يومية وتقارير أسبوعية وشهرية. الوصول إلى المتجر قراءة فقط: الطلبات وبيانات المتجر الأساسية.»
+- English: "GLIO is a Saudi ad-reporting platform. A merchant connects their Zid store and their TikTok and Snapchat ad accounts, and sees daily sales next to ad spend, real return on ad spend and break-even, with daily alerts and weekly and monthly reports. Store access is read-only: orders and basic store details."
+
+## The evening before / morning of
+
+- Sign in ahead of time, in Chrome, to: the Zid Partner Dashboard, the GLIO Test Store merchant dashboard, and GLIO (the test store's GLIO account). Keep phone and authenticator at hand in case any of them asks for a code.
+- Find the Meet link in the booking email; test camera and microphone (Meet → "Test your setup").
+
 ## 30 minutes before
 
 - Laptop on power, Chrome updated, other tabs closed (no client data, no Vercel, no Supabase, no secrets on screen). Share **one window**, not the whole screen.
@@ -35,8 +45,10 @@ Zid's "Testing | Subscription Apps" call for GLIO Marketing (app 9406): Tuesday 
 - **Token refresh?** GLIO refreshes the Zid tokens itself on a schedule, well before they expire; the merchant does nothing.
 - **Price elsewhere?** GLIO's website shows no separate self-serve price; it says the plan is billed through Zid at the App Market price.
 - **VAT?** The merchant price includes Zid's 15% VAT; GLIO is not VAT-registered and its partnership details say so.
-- **Ad accounts (TikTok, Snapchat, Google)?** The merchant connects their own ad accounts inside GLIO with the platform's sign-in; reviewers don't need one to test the Zid side. Google's sign-in currently shows Google's "unverified app" notice; GLIO is preparing Google's app verification.
+- **Ad accounts (TikTok, Snapchat, Google)?** The merchant connects their own ad accounts inside GLIO with the platform's sign-in; reviewers don't need one to test the Zid side. Google Ads connection works but Google's sign-in shows its "unverified app" notice; Google's app verification has started (domain, branding and scope done) and is completed with the first Google Ads client.
 - **AI?** AI commentary isn't part of the listing.
+- **Store page shows few or no sales?** The development store has few test orders; on a real store the page fills from the last 30 days of orders right after install.
+- **Who are you?** GLIO, run by Sutoor AlMustaqbaliyya Agency For Commercial Services (Khobar); partnership, agreement and bank details are in the Partner Dashboard.
 - **Support channel?** https://www.glioagency.org/support and info@glioagency.org. If they want it in the listing's Support channel URL field: Withdraw to edit → App details → Support & Policies → that URL → Save → resubmit.
 
 ## If something fails on the call

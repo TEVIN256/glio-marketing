@@ -19,7 +19,8 @@ Zid's "Testing | Subscription Apps" call for GLIO Marketing (app 9406): Tuesday 
 - Window 2, GLIO: https://www.glioagency.org, signed in as the GLIO Test Store account; switch the language to match the call (Arabic by default).
 - Check https://www.glioagency.org/support opens.
 - Decide the install demo:
-  - **A. Reinstall (chosen 2026-12-21):** uninstall GLIO Marketing from GLIO Test Store about 10 minutes before the call. On the call: Install → permission page → "Your store is reconnected" → the store page. Shows the full install path with no account creation step.
+  - **Changed 2026-12-22: keep GLIO Marketing installed** (no pre-uninstall). Show Open App → the store page; uninstall/reinstall only if the reviewers ask (passed 2026-12-18), or they install on their own test store.
+  - **A. Reinstall (dropped):** uninstall GLIO Marketing from GLIO Test Store about 10 minutes before the call. On the call: Install → permission page → "Your store is reconnected" → the store page. Shows the full install path with no account creation step.
   - **B. New merchant:** only if they ask to see sign-up. Needs a store GLIO has never seen; their own test store is best (they install, create a GLIO account with their email, confirm it, create the workspace).
 
 ## Demo order (about 15 minutes)

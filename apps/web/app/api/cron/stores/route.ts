@@ -45,7 +45,7 @@ export async function GET(request: NextRequest) {
     }
     const budget = Math.floor(left / (rows.length - i));
     try {
-      const r = await syncClientStore(db, rows[i]!.workspace_id, rows[i]!.client_id, addDays(yesterday, -29), yesterday, budget);
+      const r = await syncClientStore(db, rows[i]!.workspace_id, rows[i]!.client_id, addDays(yesterday, -29), yesterday, budget, { today: false });
       stores.push({ client: rows[i]!.client_id, ok: true, days: r.days, remaining: r.remaining });
     } catch (err) {
       stores.push({ client: rows[i]!.client_id, ok: false, code: describeError(err).code });

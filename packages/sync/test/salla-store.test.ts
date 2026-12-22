@@ -136,7 +136,7 @@ describe("Salla store connection and sync", () => {
   });
 
   it("syncs each store day; stores no personal data; re-running changes nothing", async () => {
-    expect(await syncStoreSales(deps(), { connectionId, dateFrom: "2026-01-01", dateTo: "2026-01-02" })).toEqual({ days: 2, orders: 4, complete: true, remaining: 0 });
+    expect(await syncStoreSales(deps(), { connectionId, dateFrom: "2026-01-01", dateTo: "2026-01-02" })).toEqual({ days: 2, orders: 4, complete: true, remaining: 0, todayOrders: null });
     expect(Object.fromEntries(new URL(calls[0]!).searchParams)).toEqual({ from_date: "2026-01-01", to_date: "2026-01-03", per_page: "30", page: "1" });
     const rows = await exec.query(
       `select date::text, platform, orders, gross_sales_minor::text as gross, cancelled_orders, refunded_orders, refunded_minor::text as refunded, net_sales_minor::text as net

@@ -58,4 +58,7 @@ Note the step, the time and the message on screen, say we'll fix and resubmit, a
 
 ## Result
 
-- (fill in after the call)
+- **2026-12-22, held.** Zid created a new development store during the call and installed GLIO on it. Install, the permission page, sign-up and workspace creation worked, and the first sync fetched 30 days without error. The store had no orders before that day, and GLIO showed finished days only, so the reviewers saw no data and took it as a failed sync.
+- **Zid's decision:** send a video of the whole installation process to their email (instead of a second call).
+- **Fix:** ADR-080, "today so far" on the store card, so a same-day order shows after a sync. Recording steps: `install-video.md`.
+- The store was also connected in a second workspace during the call; that is allowed (ADR-079) and both connections synced.

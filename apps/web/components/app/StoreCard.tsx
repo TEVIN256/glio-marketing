@@ -104,6 +104,17 @@ export function StoreCard({
         {t.storeCancelled} <span className="num">{view.cancelledOrders}</span>
         {view.partiallyRefundedOrders > 0 && <> · {t.storePartial.replace("{n}", String(view.partiallyRefundedOrders))}</>}
       </p>
+      {view.today && (
+        <p className="small" role="status">
+          <strong>{t.storeTodayTitle}</strong>{" "}
+          {t.storeTodayLine.replace("{n}", String(view.today.orders))}{" "}
+          <span className="num">{formatMoney(String(view.today.netMinor), view.today.currency, lang)}</span>
+          <span className="muted"> · {t.storeTodayChecked} <span className="num">{dt(view.today.checkedAt)}</span> · {t.storeTodayNote}</span>
+        </p>
+      )}
+      {c.lastSyncedAt && !c.lastErrorCode && view.orders === 0 && view.daysWithData === view.periodDays && (
+        <p className="notice" role="status">{t.storeNoOrders}</p>
+      )}
       {view.daysWithData < view.periodDays && (
         <p className="notice" role="status">
           {t.storeDaysMissing.replace("{n}", String(view.daysWithData)).replace("{m}", String(view.periodDays))}

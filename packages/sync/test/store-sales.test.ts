@@ -109,7 +109,7 @@ describe("Zid store connection and sync", () => {
   });
 
   it("syncs each day with Riyadh boundaries; stores no personal data; re-running changes nothing", async () => {
-    expect(await syncStoreSales(deps(), { connectionId, dateFrom: "2026-01-01", dateTo: "2026-01-02" })).toEqual({ days: 2, orders: 4, complete: true, remaining: 0 });
+    expect(await syncStoreSales(deps(), { connectionId, dateFrom: "2026-01-01", dateTo: "2026-01-02" })).toEqual({ days: 2, orders: 4, complete: true, remaining: 0, todayOrders: null });
     expect(new URL(calls[0]!).searchParams.get("date_from")).toBe("2026-01-02T00:00:00.000+0300"); // newest first
     expect(new URL(calls[1]!).searchParams.get("date_from")).toBe("2026-01-01T00:00:00.000+0300");
     const rows = await exec.query(
@@ -151,6 +151,28 @@ describe("Zid store connection and sync", () => {
     await syncStoreSales(deps(), { connectionId, dateFrom: "2026-01-01", dateTo: "2026-01-01" });
     const [r] = await exec.query("select orders, net_sales_minor::text as net from store_sales_daily where connection_id = $1 and date = '2026-01-01'", [connectionId]);
     expect(r).toEqual({ orders: 1, net: "10000" });
+  });
+
+  it("today so far: fetched first, archived as a provisional check, never written as a finished day", async () => {
+    const at = Date.parse("2026-01-10T09:00:00Z"); // 12:00 in Riyadh
+    ordersByDay["2026-01-10"] = [zidOrder(70)];
+    calls = [];
+    const r = await syncStoreSales(deps(), { connectionId, dateFrom: "2026-01-09", dateTo: "2026-01-09", today: true, now: () => at });
+    expect(r).toMatchObject({ days: 1, todayOrders: 1, complete: true });
+    expect(new URL(calls[0]!).searchParams.get("date_from")).toBe("2026-01-10T00:00:00.000+0300"); // today first
+    expect(await exec.query("select 1 from store_sales_daily where connection_id = $1 and date = '2026-01-10'", [connectionId])).toEqual([]);
+    const checks = async () => (await exec.query(
+      `select payload->>'day' as day, payload->>'partial' as partial, payload->>'checked_at' as checked, jsonb_array_length(payload->'orders') as n
+       from store_payloads where connection_id = $1 and payload->>'kind' = 'today_so_far' order by id`, [connectionId]));
+    expect(await checks()).toEqual([{ day: "2026-01-10", partial: "true", checked: "2026-01-10T09:00:00.000Z", n: 1 }]);
+    // A later check is a new row, so the newest one is the latest state; without `today` nothing is fetched for today.
+    ordersByDay["2026-01-10"] = [zidOrder(70), zidOrder(71)];
+    await syncStoreSales(deps(), { connectionId, dateFrom: "2026-01-09", dateTo: "2026-01-09", today: true, now: () => at + 60_000 });
+    expect((await checks()).map((c) => c.n)).toEqual([1, 2]);
+    calls = [];
+    expect(await syncStoreSales(deps(), { connectionId, dateFrom: "2026-01-09", dateTo: "2026-01-09", now: () => at })).toMatchObject({ todayOrders: null });
+    expect(calls).toHaveLength(1);
+    delete ordersByDay["2026-01-10"];
   });
 
   it("a refused sign-in marks the store as needing to reconnect, and writes nothing", async () => {

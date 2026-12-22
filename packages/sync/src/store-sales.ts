@@ -2,7 +2,7 @@ import {
   PlatformError, type RedactedOrder, SALLA_ORDERS_ENDPOINT, type SallaConnector, type SallaRedactedOrder, type SallaStore, type SallaTokens,
   ZID_ORDERS_ENDPOINT, type ZidConnector, type ZidStore, type ZidTokens, utcOffsetFor,
 } from "@glio/connectors";
-import { MoneyError, addDays, decimalToMinor, minorUnitDigits, sha256OfJson } from "@glio/core";
+import { MoneyError, addDays, decimalToMinor, minorUnitDigits, sha256OfJson, todayIn } from "@glio/core";
 import { withRetry, defaultRetry, type RetryOptions } from "./retry.ts";
 import type { SecretStore } from "./secrets.ts";
 import type { SqlExecutor } from "./sql.ts";
@@ -33,6 +33,8 @@ export const STORE_REFRESH_AFTER_DAYS = 30;
 export const SALLA_REFRESH_AFTER_DAYS = 7;
 export const SALLA_REFRESH_BEFORE_EXPIRY_DAYS = 5;
 export const STORE_MAX_DAYS = 92;
+/** `payload.kind` of an archived today-so-far order list (provisional; never in store_sales_daily or a report). */
+export const STORE_TODAY_KIND = "today_so_far";
 
 export interface StoreDayFigures {
   currency: string;
@@ -413,8 +415,16 @@ async function fetchStoreDay(deps: StoreSyncDeps, c: ConnectionRow, secret: stri
  */
 export async function syncStoreSales(
   deps: StoreSyncDeps,
-  args: { connectionId: string; dateFrom: string; dateTo: string; deadlineAt?: number; now?: () => number },
-): Promise<{ days: number; orders: number; complete: boolean; remaining: number }> {
+  args: {
+    connectionId: string; dateFrom: string; dateTo: string; deadlineAt?: number; now?: () => number;
+    /**
+     * Also fetch today so far (the store's time zone), first: archived as its own raw response (marked
+     * `partial`, with the time it was checked) and never written to store_sales_daily, which holds finished
+     * days only. The store card shows it as "Today so far" (STORE_TODAY_KIND).
+     */
+    today?: boolean;
+  },
+): Promise<{ days: number; orders: number; complete: boolean; remaining: number; todayOrders: number | null }> {
   if (args.dateTo < args.dateFrom) throw new Error("dateTo is before dateFrom");
   const c = await loadConnection(deps.db, args.connectionId);
   const secret = await deps.secrets.get(c.secret_ref);
@@ -434,7 +444,29 @@ export async function syncStoreSales(
   let orders = 0;
   /** The first day refused for its data (ADR-074): recorded on the store, the other days still synced. */
   let refused: string | null = null;
+  let todayOrders: number | null = null;
   try {
+    if (args.today) {
+      const today = todayIn(tz, new Date(now()));
+      try {
+        const result = await fetchStoreDay(deps, c, secret, today, tz);
+        if (result.figures) {
+          todayOrders = result.figures.orders;
+          // A new row per check (the check time is part of it), so the newest row is always the latest state.
+          const payload = { ...result.payload, kind: STORE_TODAY_KIND, partial: true, checked_at: new Date(now()).toISOString() };
+          await deps.db.query(
+            `insert into public.store_payloads (workspace_id, client_id, connection_id, platform, endpoint, request_params, payload, payload_sha256)
+             values ($1, $2, $3, $4, $5, $6, $7, $8) on conflict (connection_id, endpoint, payload_sha256) do nothing`,
+            [c.workspace_id, c.client_id, c.id, c.platform, result.endpoint, JSON.stringify(result.requestParams), JSON.stringify(payload), sha256OfJson(payload)],
+          );
+        }
+      } catch (err) {
+        const code = dayRefusalCode(err);
+        if (!code) throw err;
+        console.error(JSON.stringify({ event: "store_day_refused", connection: c.id, day: today, code, error: (err as Error).message.slice(0, 300) }));
+        refused ??= code;
+      }
+    }
     for (const day of queue) {
       if (args.deadlineAt !== undefined && now() >= args.deadlineAt) break;
       days++;
@@ -491,7 +523,7 @@ export async function syncStoreSales(
     "update public.store_connections set last_synced_at = now(), last_error_code = $2, status = 'active' where id = $1",
     [c.id, refused],
   );
-  return { days, orders, complete: days === queue.length, remaining: queue.length - days };
+  return { days, orders, complete: days === queue.length, remaining: queue.length - days, todayOrders };
 }
 
 /**

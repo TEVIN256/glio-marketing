@@ -27,6 +27,7 @@ const view: StoreView = {
   connection: { id: "s1", platform: "zid", name: "Test Store", externalStoreId: "42", currency: "SAR", status: "active", lastErrorCode: null, lastSyncedAt: null },
   daysWithData: 30, periodDays: 30, currency: "SAR", orders: 120, grossMinor: 3_600_000n, refundedMinor: 100_000n, netMinor: 3_500_000n,
   cancelledOrders: 4, partiallyRefundedOrders: 0, adSpendMinor: 1_000_000n, tiktokSpendMinor: 800_000n, tiktokWebValueMinor: 1_800_000n, tracking: "consistent",
+  today: null,
 };
 
 describe("StoreCard", () => {
@@ -51,6 +52,24 @@ describe("StoreCard", () => {
     expect(html).toContain("12 of the 30 days");
     expect(html).toContain(dict.en.storeReconnect);
     expect(html).toContain("ZID_UNAUTHORIZED");
+  });
+  it("shows today so far as provisional, and says a synced store with no orders synced fine", () => {
+    const fresh: StoreView = {
+      ...view, orders: 0, grossMinor: 0n, refundedMinor: 0n, netMinor: 0n, cancelledOrders: 0, adSpendMinor: null,
+      tiktokSpendMinor: null, tiktokWebValueMinor: null, tracking: "not_enough_data",
+      connection: { ...view.connection, lastSyncedAt: "2026-01-31T10:00:00.000Z" },
+      today: { day: "2026-01-31", checkedAt: "2026-01-31T10:00:00.000Z", currency: "SAR", orders: 1, netMinor: 11_500n },
+    };
+    const html = renderToStaticMarkup(<StoreCard view={fresh} t={dict.en} lang="en" canManage {...props} />);
+    expect(html).toContain(dict.en.storeTodayTitle);
+    expect(html).toContain("Orders 1");
+    expect(html).toContain("115.00");
+    expect(html).toContain("Provisional");
+    expect(html).toContain("synced successfully");
+    // Not before the first sync, nor when the period has orders, nor without a today check.
+    const plain = renderToStaticMarkup(<StoreCard view={view} t={dict.en} lang="en" canManage {...props} />);
+    expect(plain).not.toContain("synced successfully");
+    expect(plain).not.toContain(dict.en.storeTodayTitle);
   });
   it("offers each store platform whose app keys are set, and only those", () => {
     const both = renderToStaticMarkup(<StoreCard view={null} t={dict.en} lang="en" canManage {...props} actions={{ ...props.actions, connectSalla: noop }} />);

@@ -1,6 +1,9 @@
-import { SallaConnector, ZidConnector } from "@glio/connectors";
-import { addDays } from "@glio/core";
-import { STORE_MAX_DAYS, type SqlExecutor, type StorePlatform, VaultSecretStore, type ZidApp, refreshSallaTokensIfDue, refreshStoreTokensIfDue, syncStoreSales } from "@glio/sync";
+import { type RedactedOrder, SallaConnector, type SallaRedactedOrder, ZidConnector } from "@glio/connectors";
+import { addDays, todayIn } from "@glio/core";
+import {
+  STORE_DEFAULT_TIMEZONE, STORE_MAX_DAYS, STORE_TODAY_KIND, type SqlExecutor, type StorePlatform, VaultSecretStore, type ZidApp,
+  aggregateSallaDay, aggregateStoreDay, refreshSallaTokensIfDue, refreshStoreTokensIfDue, syncStoreSales,
+} from "@glio/sync";
 import type { Period } from "./delta";
 import { env } from "./env";
 
@@ -43,6 +46,19 @@ export interface StoreView {
   tiktokSpendMinor: bigint | null;
   tiktokWebValueMinor: bigint | null;
   tracking: TrackingVerdict;
+  /**
+   * Today so far (the store's time zone), from the newest archived today check (null when the last sync didn't
+   * check today, or GLIO can't read the list safely). Provisional: never in the period figures or a report.
+   */
+  today: StoreToday | null;
+}
+
+export interface StoreToday {
+  day: string;
+  checkedAt: string;
+  currency: string;
+  orders: number;
+  netMinor: bigint;
 }
 
 export interface StoreSyncOutcome {
@@ -78,6 +94,8 @@ export function storePlatformConfigured(platform: string): boolean {
  */
 export async function syncClientStore(
   db: SqlExecutor, ws: string, client: string, from: string, to: string, budgetMs = 20_000,
+  /** today: also fetch today so far (on for every sync a person starts; the nightly job leaves it out). */
+  opts: { today?: boolean } = {},
 ): Promise<StoreSyncOutcome> {
   const deadlineAt = Date.now() + budgetMs;
   const [c] = await db.query(
@@ -106,7 +124,7 @@ export async function syncClientStore(
   const r = await syncStoreSales(
     // Short retries: a long back-off would eat the time budget; the next sync picks up what's left.
     { db, secrets, ...connectors, retry: { attempts: 3, baseDelayMs: 1_000, maxDelayMs: 4_000, sleep: (ms) => new Promise((res) => setTimeout(res, ms)) } },
-    { connectionId: c.id, dateFrom: from < earliest ? earliest : from, dateTo: to, deadlineAt },
+    { connectionId: c.id, dateFrom: from < earliest ? earliest : from, dateTo: to, deadlineAt, today: opts.today ?? true },
   );
   return { stores: 1, complete: r.complete, days: r.days, remaining: r.remaining };
 }
@@ -129,11 +147,12 @@ export function trackingVerdict(a: { storeGrossMinor: bigint; storeOrders: numbe
 
 export async function loadStoreView(db: SqlExecutor, clientId: string, period: Period): Promise<StoreView | null> {
   const [c] = await db.query(
-    `select id, platform, name, external_store_id, currency, status, last_error_code, last_synced_at
+    `select id, platform, name, external_store_id, currency, timezone, status, last_error_code, last_synced_at
      from public.store_connections where client_id = $1`,
     [clientId],
   );
   if (!c) return null;
+  const today = await loadStoreToday(db, c as { id: string; platform: string; currency: string | null; timezone: string | null });
   const [s] = await db.query(
     `select count(*)::int as days, count(distinct currency)::int as currencies, min(currency) as currency,
             coalesce(sum(orders), 0)::int as orders, coalesce(sum(gross_sales_minor), 0)::text as gross,
@@ -179,5 +198,30 @@ export async function loadStoreView(db: SqlExecutor, clientId: string, period: P
     cancelledOrders: s!.cancelled, partiallyRefundedOrders: s!.partial,
     adSpendMinor, tiktokSpendMinor, tiktokWebValueMinor,
     tracking: trackingVerdict({ storeGrossMinor: grossMinor, storeOrders: s!.orders, tiktokWebValueMinor, tiktokSpendMinor }),
+    today,
   };
+}
+
+/** The newest today-so-far check, recomputed from its archived order list (the same rules as a finished day). */
+async function loadStoreToday(
+  db: SqlExecutor, c: { id: string; platform: string; currency: string | null; timezone: string | null },
+): Promise<StoreToday | null> {
+  const day = todayIn(c.timezone ?? STORE_DEFAULT_TIMEZONE);
+  const [p] = await db.query(
+    `select payload from public.store_payloads
+     where connection_id = $1 and payload->>'kind' = $2 and payload->>'day' = $3
+     order by id desc limit 1`,
+    [c.id, STORE_TODAY_KIND, day],
+  );
+  if (!p) return null;
+  const payload = p.payload as { orders?: unknown[]; checked_at?: string };
+  if (!Array.isArray(payload.orders) || typeof payload.checked_at !== "string") return null;
+  try {
+    const f = c.platform === "salla"
+      ? aggregateSallaDay(payload.orders as SallaRedactedOrder[], c.currency)
+      : aggregateStoreDay(payload.orders as RedactedOrder[], c.currency);
+    return f ? { day, checkedAt: payload.checked_at, currency: f.currency, orders: f.orders, netMinor: f.netMinor } : null;
+  } catch {
+    return null; // a list GLIO can't read safely shows nothing rather than a guess
+  }
 }

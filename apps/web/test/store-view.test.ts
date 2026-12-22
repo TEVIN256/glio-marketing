@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TestDb, service } from "@glio/db/test-harness";
 import type { SqlExecutor } from "@glio/sync";
+import { addDays, todayIn } from "@glio/core";
 import { loadStoreView } from "@/lib/store";
 
 /**
@@ -83,6 +84,29 @@ describe("store card: overall ROAS over all channels", () => {
     const v = (await loadStoreView(exec, client, { from: "2026-11-01", to: "2026-11-02" }))!;
     expect(v.adSpendMinor).toBeNull();
     expect(v.tiktokSpendMinor).toBe(120_000n); // the tracking check is unaffected
+  });
+});
+
+describe("store card: today so far", () => {
+  it("recomputes today's figures from the newest archived check of today, and ignores older days' checks", async () => {
+    const order = (id: string, total: string, status = "new") => ({
+      id, created_at: "x", status, payment_status: "paid", order_total: total, order_total_string: null,
+      transaction_amount: null, transaction_amount_string: null, currency_code: "SAR", source: "Store",
+    });
+    const check = async (day: string, at: string, orders: unknown[]) => exec.query(
+      `insert into store_payloads (workspace_id, client_id, connection_id, platform, endpoint, request_params, payload, payload_sha256)
+       values ($1, $2, $3, 'zid', '/orders', '{}', $4, $5)`,
+      [ws, client, conn, JSON.stringify({ kind: "today_so_far", partial: true, day, checked_at: at, orders }), randomBytes(32).toString("hex")]);
+    const period = { from: "2026-11-01", to: "2026-11-02" };
+    expect((await loadStoreView(exec, client, period))!.today).toBeNull();
+    const today = todayIn("Asia/Riyadh");
+    await check(addDays(today, -1), "2026-01-01T00:00:00.000Z", [order("1", "999.00")]);
+    expect((await loadStoreView(exec, client, period))!.today).toBeNull(); // yesterday's check is not today
+    await check(today, "2026-01-01T08:00:00.000Z", [order("1", "100.00")]);
+    await check(today, "2026-01-01T09:00:00.000Z", [order("1", "100.00"), order("2", "15.00"), order("3", "50.00", "cancelled")]);
+    const v = (await loadStoreView(exec, client, period))!;
+    expect(v.today).toEqual({ day: today, checkedAt: "2026-01-01T09:00:00.000Z", currency: "SAR", orders: 2, netMinor: 11_500n });
+    expect(v.orders).toBe(50); // the period's figures are unchanged
   });
 });
 

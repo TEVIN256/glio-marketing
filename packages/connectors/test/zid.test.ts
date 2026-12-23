@@ -122,3 +122,28 @@ describe("Zid error codes say what to fix", () => {
   });
 });
 
+
+describe("Zid store webhooks (ADR-081)", () => {
+  it("subscribes with a POST to /managers/webhooks: both tokens, JSON body with the credentials; maps refusals", async () => {
+    const seen: Array<{ url: string; method?: string; headers?: Record<string, string>; body?: string }> = [];
+    const fetch: FetchLike = async (url, init) => {
+      seen.push({ url, method: init?.method, headers: init?.headers, body: init?.body });
+      return { status: 200, json: async () => ({ status: "object", data: { id: "w1", event: "order.create" } }) };
+    };
+    await new ZidConnector({ fetch }).createWebhook(tokens, {
+      event: "order.create", targetUrl: "https://www.example.test/api/zid/orders?store=42", originalId: "glio-orders", username: "glio", password: "p".repeat(64),
+    });
+    expect(seen[0]!.url).toBe("https://api.zid.sa/v1/managers/webhooks");
+    expect(seen[0]!.method).toBe("POST");
+    expect(seen[0]!.headers).toMatchObject({ Authorization: "Bearer test-authorization-jwt", "X-Manager-Token": "test-manager-token", "Content-Type": "application/json" });
+    expect(JSON.parse(seen[0]!.body!)).toEqual({
+      event: "order.create", target_url: "https://www.example.test/api/zid/orders?store=42", original_id: "glio-orders", username: "glio", password: "p".repeat(64),
+    });
+    const noScope: FetchLike = async () => ({ status: 401, json: async () => ({ message: { description: "missing scope third_webhook_write" } }) });
+    await expect(new ZidConnector({ fetch: noScope }).createWebhook(tokens, { event: "order.create", targetUrl: "u", originalId: "o", username: "u", password: "p" }))
+      .rejects.toMatchObject({ code: "ZID_SCOPE_MISSING" });
+    const invalid: FetchLike = async () => ({ status: 422, json: async () => ({}) });
+    await expect(new ZidConnector({ fetch: invalid }).createWebhook(tokens, { event: "order.create", targetUrl: "u", originalId: "o", username: "u", password: "p" }))
+      .rejects.toMatchObject({ code: "ZID_HTTP_ERROR" });
+  });
+});

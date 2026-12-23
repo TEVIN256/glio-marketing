@@ -423,6 +423,10 @@ export async function syncStoreSales(
      * days only. The store card shows it as "Today so far" (STORE_TODAY_KIND).
      */
     today?: boolean;
+    /** Only today (with `today`): no finished day is fetched. A Zid order event about today uses this. */
+    todayOnly?: boolean;
+    /** What started the check, kept with it (e.g. "zid:order.create"); the store card says it came from Zid. */
+    trigger?: string;
   },
 ): Promise<{ days: number; orders: number; complete: boolean; remaining: number; todayOrders: number | null }> {
   if (args.dateTo < args.dateFrom) throw new Error("dateTo is before dateFrom");
@@ -439,7 +443,7 @@ export async function syncStoreSales(
     "select date::text as d from public.store_sales_daily where connection_id = $1 and date between $2 and $3",
     [c.id, args.dateFrom, args.dateTo],
   )).map((r) => r.d as string));
-  const queue = [...all.filter((d) => !have.has(d)), ...all.filter((d) => have.has(d))];
+  const queue = args.todayOnly ? [] : [...all.filter((d) => !have.has(d)), ...all.filter((d) => have.has(d))];
   let days = 0;
   let orders = 0;
   /** The first day refused for its data (ADR-074): recorded on the store, the other days still synced. */
@@ -453,7 +457,8 @@ export async function syncStoreSales(
         if (result.figures) {
           todayOrders = result.figures.orders;
           // A new row per check (the check time is part of it), so the newest row is always the latest state.
-          const payload = { ...result.payload, kind: STORE_TODAY_KIND, partial: true, checked_at: new Date(now()).toISOString() };
+          const payload = { ...result.payload, kind: STORE_TODAY_KIND, partial: true, checked_at: new Date(now()).toISOString(),
+            ...(args.trigger ? { trigger: args.trigger.slice(0, 60) } : {}) };
           await deps.db.query(
             `insert into public.store_payloads (workspace_id, client_id, connection_id, platform, endpoint, request_params, payload, payload_sha256)
              values ($1, $2, $3, $4, $5, $6, $7, $8) on conflict (connection_id, endpoint, payload_sha256) do nothing`,

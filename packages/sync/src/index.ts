@@ -16,6 +16,7 @@ export * from "./delete-workspace.ts";
 export * from "./value-sources.ts";
 export * from "./store-sales.ts";
 export * from "./zid-market.ts";
+export * from "./zid-orders.ts";
 export * from "./snapchat-tokens.ts";
 export * from "./onboarding.ts";
 export * from "./alerts.ts";

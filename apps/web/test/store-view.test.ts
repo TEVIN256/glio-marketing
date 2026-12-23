@@ -93,10 +93,10 @@ describe("store card: today so far", () => {
       id, created_at: "x", status, payment_status: "paid", order_total: total, order_total_string: null,
       transaction_amount: null, transaction_amount_string: null, currency_code: "SAR", source: "Store",
     });
-    const check = async (day: string, at: string, orders: unknown[]) => exec.query(
+    const check = async (day: string, at: string, orders: unknown[], trigger?: string) => exec.query(
       `insert into store_payloads (workspace_id, client_id, connection_id, platform, endpoint, request_params, payload, payload_sha256)
        values ($1, $2, $3, 'zid', '/orders', '{}', $4, $5)`,
-      [ws, client, conn, JSON.stringify({ kind: "today_so_far", partial: true, day, checked_at: at, orders }), randomBytes(32).toString("hex")]);
+      [ws, client, conn, JSON.stringify({ kind: "today_so_far", partial: true, day, checked_at: at, orders, ...(trigger ? { trigger } : {}) }), randomBytes(32).toString("hex")]);
     const period = { from: "2026-11-01", to: "2026-11-02" };
     expect((await loadStoreView(exec, client, period))!.today).toBeNull();
     const today = todayIn("Asia/Riyadh");
@@ -105,7 +105,9 @@ describe("store card: today so far", () => {
     await check(today, "2026-01-01T08:00:00.000Z", [order("1", "100.00")]);
     await check(today, "2026-01-01T09:00:00.000Z", [order("1", "100.00"), order("2", "15.00"), order("3", "50.00", "cancelled")]);
     const v = (await loadStoreView(exec, client, period))!;
-    expect(v.today).toEqual({ day: today, checkedAt: "2026-01-01T09:00:00.000Z", currency: "SAR", orders: 2, netMinor: 11_500n });
+    expect(v.today).toEqual({ day: today, checkedAt: "2026-01-01T09:00:00.000Z", currency: "SAR", orders: 2, netMinor: 11_500n, cancelledOrders: 1, zidEvent: null });
+    await check(today, "2026-01-01T09:05:00.000Z", [order("1", "100.00")], "zid:order.status.update");
+    expect((await loadStoreView(exec, client, period))!.today).toMatchObject({ orders: 1, zidEvent: "order.status.update" });
     expect(v.orders).toBe(50); // the period's figures are unchanged
   });
 });

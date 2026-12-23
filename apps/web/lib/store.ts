@@ -2,7 +2,7 @@ import { type RedactedOrder, SallaConnector, type SallaRedactedOrder, ZidConnect
 import { addDays, todayIn } from "@glio/core";
 import {
   STORE_DEFAULT_TIMEZONE, STORE_MAX_DAYS, STORE_TODAY_KIND, type SqlExecutor, type StorePlatform, VaultSecretStore, type ZidApp,
-  aggregateSallaDay, aggregateStoreDay, refreshSallaTokensIfDue, refreshStoreTokensIfDue, syncStoreSales,
+  aggregateSallaDay, aggregateStoreDay, refreshSallaTokensIfDue, refreshStoreTokensIfDue, subscribeZidOrderEvents, syncStoreSales,
 } from "@glio/sync";
 import type { Period } from "./delta";
 import { env } from "./env";
@@ -59,6 +59,9 @@ export interface StoreToday {
   currency: string;
   orders: number;
   netMinor: bigint;
+  cancelledOrders: number;
+  /** The Zid order event that started this check (e.g. "order.create"), or null for a sync a person started. */
+  zidEvent: string | null;
 }
 
 export interface StoreSyncOutcome {
@@ -94,8 +97,12 @@ export function storePlatformConfigured(platform: string): boolean {
  */
 export async function syncClientStore(
   db: SqlExecutor, ws: string, client: string, from: string, to: string, budgetMs = 20_000,
-  /** today: also fetch today so far (on for every sync a person starts; the nightly job leaves it out). */
-  opts: { today?: boolean } = {},
+  /**
+   * today: also fetch today so far (on for every sync a person starts; the nightly job leaves it out).
+   * todayOnly / trigger: a Zid order event about today (ADR-081). Every sync a person starts also
+   * (re)subscribes an App Market store to Zid's order events.
+   */
+  opts: { today?: boolean; todayOnly?: boolean; trigger?: string } = {},
 ): Promise<StoreSyncOutcome> {
   const deadlineAt = Date.now() + budgetMs;
   const [c] = await db.query(
@@ -124,9 +131,38 @@ export async function syncClientStore(
   const r = await syncStoreSales(
     // Short retries: a long back-off would eat the time budget; the next sync picks up what's left.
     { db, secrets, ...connectors, retry: { attempts: 3, baseDelayMs: 1_000, maxDelayMs: 4_000, sleep: (ms) => new Promise((res) => setTimeout(res, ms)) } },
-    { connectionId: c.id, dateFrom: from < earliest ? earliest : from, dateTo: to, deadlineAt, today: opts.today ?? true },
+    { connectionId: c.id, dateFrom: from < earliest ? earliest : from, dateTo: to, deadlineAt, today: opts.today ?? true,
+      todayOnly: opts.todayOnly, trigger: opts.trigger },
   );
+  if (c.platform === "zid" && (opts.today ?? true) && !opts.trigger && connectors.connector) {
+    await subscribeOrderEvents(db, secrets, connectors.connector, c.id as string);
+  }
   return { stores: 1, complete: r.complete, days: r.days, remaining: r.remaining };
+}
+
+/**
+ * After a reinstall (the store's connections got new tokens without a sync): subscribe every App Market
+ * connection of that store to Zid's order events again, since Zid deleted them on uninstall. Never throws.
+ */
+export async function resubscribeZidStore(db: SqlExecutor, storeId: string): Promise<void> {
+  const rows = await db.query(
+    `select s.id from public.store_connections s join public.store_credentials c on c.connection_id = s.id
+     where s.platform = 'zid' and s.external_store_id = $1 and c.zid_app = 'market'`,
+    [storeId],
+  ).catch(() => [] as Array<Record<string, unknown>>);
+  const connector = new ZidConnector();
+  for (const r of rows) await subscribeOrderEvents(db, new VaultSecretStore(db), connector, r.id as string);
+}
+
+/** Subscribe an App Market store to Zid's order events (ADR-081). Never fails the sync: logged instead. */
+async function subscribeOrderEvents(db: SqlExecutor, secrets: VaultSecretStore, connector: ZidConnector, connectionId: string): Promise<void> {
+  try {
+    const n = await subscribeZidOrderEvents({ db, secrets, connector }, { connectionId, targetBase: env.appUrl(), secret: env.zidWebhookSecret() });
+    if (n > 0) console.info(JSON.stringify({ event: "zid_order_webhooks", connection: connectionId, events: n }));
+  } catch (err) {
+    const code = (err as { code?: string }).code ?? "UNKNOWN";
+    console.error(JSON.stringify({ event: "zid_order_webhooks_failed", connection: connectionId, code, error: String((err as Error).message ?? err).slice(0, 300) }));
+  }
 }
 
 /**
@@ -214,13 +250,16 @@ async function loadStoreToday(
     [c.id, STORE_TODAY_KIND, day],
   );
   if (!p) return null;
-  const payload = p.payload as { orders?: unknown[]; checked_at?: string };
+  const payload = p.payload as { orders?: unknown[]; checked_at?: string; trigger?: string };
   if (!Array.isArray(payload.orders) || typeof payload.checked_at !== "string") return null;
   try {
     const f = c.platform === "salla"
       ? aggregateSallaDay(payload.orders as SallaRedactedOrder[], c.currency)
       : aggregateStoreDay(payload.orders as RedactedOrder[], c.currency);
-    return f ? { day, checkedAt: payload.checked_at, currency: f.currency, orders: f.orders, netMinor: f.netMinor } : null;
+    const zidEvent = typeof payload.trigger === "string" && payload.trigger.startsWith("zid:") ? payload.trigger.slice(4) : null;
+    return f ? {
+      day, checkedAt: payload.checked_at, currency: f.currency, orders: f.orders, netMinor: f.netMinor, cancelledOrders: f.cancelledOrders, zidEvent,
+    } : null;
   } catch {
     return null; // a list GLIO can't read safely shows nothing rather than a guess
   }

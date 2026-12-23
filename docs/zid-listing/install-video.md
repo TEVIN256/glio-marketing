@@ -1,8 +1,8 @@
 # Install video for Zid's review
 
-Zid asked (live test, 2026-12-22) for a video of the whole installation process, sent to their email. Record it only after the "today so far" fix (ADR-080) is live on www.glioagency.org.
+Zid asked (live test, 2026-12-22) for a video of the whole installation process, sent to their email. Record it only after the "today so far" fix (ADR-080) and the order events (ADR-081) are live on www.glioagency.org and the Webhooks scope is added to the app.
 
-Target length: 4–6 minutes, one take, no editing needed. Show the screen only; voice is optional.
+Target length: 6–10 minutes, one take, no editing needed. Show the screen only; voice is optional.
 
 ## Before recording
 
@@ -14,38 +14,48 @@ Target length: 4–6 minutes, one take, no editing needed. Show the screen only;
 
 ## Recording (in this order)
 
-1. **Zid App Market.** Open the new store's dashboard → App Market → search "GLIO" (جليو) → open GLIO Marketing. Show the listing for 2–3 seconds.
-2. **Install.** Choose the plan (14-day free trial) and install. Click **Activate**.
-3. **Zid's permission page** opens straight away. Show the two permissions (Orders read, Store details read) and approve.
-4. **GLIO setup page:** "Zid store connected — GLIO setup required". Click **Create a GLIO account**, enter `info+zidvideo@glioagency.org` and a password, and submit.
-5. **Confirm the email.** Open the confirmation email, click the link, and come back to the same setup page.
-6. **Create the workspace** for the store. GLIO syncs the first 30 days and opens the store's page. Scroll to **Store sales**. It shows:
-   - "Last synced" with the current time;
-   - "The store synced successfully and has no orders in this period";
-   - "Today so far: Orders 0".
-7. **Place a test order.** In another tab, open the store's storefront, add the test product to the cart and check out (cash on delivery is the simplest). Show the order confirmation.
-8. **Back to GLIO.** Click **Sync store sales**. Store sales now shows **"Today so far: Orders 1"** with the order's net sales and the time of the check. This is the moment the reviewers missed: keep it on screen for 3–4 seconds.
-9. **Open GLIO from Zid.** In the Zid dashboard → Installed apps → GLIO Marketing → **Open App**: it opens GLIO, already signed in.
-10. **Optional, uninstall and reinstall** (Zid's checklist covers it): uninstall GLIO from the store, open GLIO's store page (it shows the store needs reconnecting), reinstall and click Activate → approve → the store is active again with its history kept.
+Zid's email of 2026-12-23 asks the video to show, on a development store: **an event in the store (creating an order, changing its status) reaching the app right away**, and **store data syncing into the app, then a change in the store appearing in the app**. Steps 8 to 10 are those two points: take your time on them.
+
+Sign in to the Partners Dashboard before you press Record, so no password is on the video.
+
+1. **New development store.** Partners Dashboard → Development stores → create **GLIO Video Store** → open its dashboard.
+2. **Test product.** Products → add **Test Product**, 100 SAR, stock 10, published.
+3. **Install.** App Market → search "GLIO" (جليو) → GLIO Marketing → 14-day free trial → install → **Activate**. (If the app isn't listed in the App Market while it is returned, install it the same way you installed it on GLIO Test Store.)
+4. **Zid's permission page** opens at once. Show the permissions (Orders read, Store details read, Webhooks) and approve.
+5. **GLIO setup page:** "Zid store connected — GLIO setup required" → **Create a GLIO account** with `info+zidvideo@glioagency.org` and a password.
+6. **Confirm the email:** open only the confirmation email (not the inbox list), click the link, back to the setup page.
+7. **Create the workspace.** GLIO syncs the store and opens its page. Scroll to **Store sales**: "The store synced successfully and has no orders in this period", and **Today so far: Orders 0**. (Store data syncing into the app.)
+8. **Event: new order.** In another tab, open the storefront, add Test Product to the cart, check out with cash on delivery, show the order confirmation. Back in GLIO, wait 5–10 seconds and **refresh the page** (don't press Sync): **Today so far: Orders 1**, net sales of the order, and "updated automatically by Zid's event: new order". Hold 3–4 seconds.
+9. **Event: status change.** In the Zid dashboard → Orders → open the new order → change its status to **Preparing**. Back in GLIO, refresh: "updated automatically by Zid's event: order status changed" with the new time.
+10. **A change in the store appears in the app.** Change the same order's status to **Cancelled** in Zid. Back in GLIO, refresh: **Today so far: Orders 0**, "Cancelled orders 1", "order status changed". Hold 3–4 seconds.
+11. **Open GLIO from Zid:** Zid dashboard → My apps → GLIO Marketing → **Open App** → GLIO opens.
+12. *(Optional)* Uninstall and install again: the store shows "needs reconnecting", then is active again with its history.
 
 Stop the recording.
+
+If an event step doesn't update after 30 seconds and a refresh, stop: don't send a video with a failure in it. Tell Claude the time, and check the Vercel logs for `zid_order_event`.
 
 ## Sending it
 
 - The file will be too large for an email attachment. Upload it to Google Drive (info@glioagency.org) with "Anyone with the link can view", or to YouTube as **Unlisted**, and email the link.
-- Reply in the same email thread as Zid's live-testing booking, so it reaches the same reviewers.
+- Reply to Zid's email with the reasons ("Following our previous email, these are the reasons the app did not pass testing"), then click **Resubmit for review** in the app's Publish tab.
 
 Short email (English; send an Arabic version too if the thread was in Arabic):
 
-> Subject: GLIO Marketing (app 9406): installation video
+> Subject: Re: GLIO Marketing (app 9406)
 >
 > Hello,
 >
-> Thank you for today's live test. As agreed, here is a video of the full installation on a new development store: install and Activate, Zid's permission page, account creation, the first sync, and a test order placed the same day appearing in GLIO after "Sync store sales".
+> Thank you for the review. We fixed both points:
+>
+> 1. Events: GLIO now subscribes each store to Zid's order events (new order, status change, payment status, refund). Each event updates the store's figures in GLIO within seconds.
+> 2. Synchronization: GLIO shows the store's orders as soon as they are placed ("Today so far"), and a change in the store (for example a cancellation) appears in GLIO straight away.
+>
+> The video shows, on a new development store: installation and activation, account creation, the first sync, a new order reaching GLIO, a status change, and a cancellation appearing in GLIO.
 >
 > Video: <link>
 >
-> In today's call the new store had no orders before that day, and GLIO showed completed days only, so the test order didn't appear. GLIO now also shows "Today so far" for the store, which the video shows at the end.
+> We will resubmit the app for review now.
 >
 > Best regards,
 > GLIO

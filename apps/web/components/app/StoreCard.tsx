@@ -94,7 +94,10 @@ export function StoreCard({
       {view.today && (
         <>
           <p className="small"><strong>{t.storeTodayTitle}</strong>{" "}
-            <span className="muted">{t.storeTodayChecked} <span className="num">{dt(view.today.checkedAt)}</span> · {t.storeTodayNote}</span></p>
+            <span className="muted">{t.storeTodayChecked} <span className="num">{dt(view.today.checkedAt)}</span>
+              {view.today.zidEvent && <> · {t.storeTodayFromZid.replace("{e}", zidEventLabel(view.today.zidEvent, t))}</>}
+              {view.today.cancelledOrders > 0 && <> · {t.storeCancelled} <span className="num">{view.today.cancelledOrders}</span></>}
+              {" "}· {t.storeTodayNote}</span></p>
           <div className="profit-grid" role="status">
             <div className="today-tile"><div className="kpi-label">{t.storeOrders}</div>
               <div className="today-value"><span className="num">{view.today.orders}</span></div></div>
@@ -159,4 +162,14 @@ export function StoreCard({
       )}
     </section>
   );
+}
+
+/** Zid's order event, in words (ADR-081). */
+function zidEventLabel(event: string, t: Dict): string {
+  return ({
+    "order.create": t.zidEventOrderCreate,
+    "order.status.update": t.zidEventOrderStatus,
+    "order.payment_status.update": t.zidEventOrderPayment,
+    "order.refund.create": t.zidEventOrderRefund,
+  } as Record<string, string>)[event] ?? event;
 }

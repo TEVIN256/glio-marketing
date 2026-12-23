@@ -62,3 +62,4 @@ Note the step, the time and the message on screen, say we'll fix and resubmit, a
 - **Zid's decision:** send a video of the whole installation process to their email (instead of a second call).
 - **Fix:** ADR-080, "today so far" on the store card, so a same-day order shows after a sync. Recording steps: `install-video.md`.
 - The store was also connected in a second workspace during the call; that is allowed (ADR-079) and both connections synced.
+- **2026-12-23: app status Rejected**, with Zid's email: (1) events don't reach the app (new orders, order status updates), (2) no synchronization (store data doesn't appear or update). The video must show an order event reaching the app at once, and a store change appearing in the app; reply to that email with the video link, then resubmit. Fix: ADR-081 (order events, Webhooks scope).

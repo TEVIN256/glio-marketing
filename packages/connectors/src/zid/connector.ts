@@ -35,6 +35,7 @@ import { type FetchLike, PlatformError } from "../types.ts";
 export const ZID_OAUTH_BASE = "https://oauth.zid.sa";
 export const ZID_API_BASE = "https://api.zid.sa/v1";
 export const ZID_ORDERS_ENDPOINT = "/managers/store/orders";
+export const ZID_WEBHOOKS_ENDPOINT = "/managers/webhooks";
 export const ZID_PAGE_SIZE = 100;
 /** Safety stop: 50 pages × 100 = 5,000 orders in one store day. */
 export const ZID_MAX_PAGES = 50;
@@ -190,18 +191,37 @@ export class ZidConnector {
     return { endpoint: ZID_ORDERS_ENDPOINT, requestParams: base, pages: page, totalReported, orders: unique };
   }
 
+  /**
+   * Subscribe the store to one store event (docs.zid.sa "Create webhook", read 2026-12-23): POST
+   * /managers/webhooks, scope Webhooks (Read and Write). Idempotent on Zid's side: the same event, URL,
+   * original_id and conditions return the existing webhook. With username and password, Zid signs every
+   * delivery (X-Signature = hex HMAC-SHA256 of the raw body, keyed with the password).
+   */
+  async createWebhook(tokens: ZidTokens, w: { event: string; targetUrl: string; originalId: string; username: string; password: string }): Promise<void> {
+    const body = await this.send(tokens, "POST", ZID_WEBHOOKS_ENDPOINT, {
+      event: w.event, target_url: w.targetUrl, original_id: w.originalId, username: w.username, password: w.password,
+    });
+    if (!body.data || typeof body.data !== "object") throw new PlatformError("Zid's webhook response has no webhook", "zid", "ZID_BAD_RESPONSE", false);
+  }
+
   private async get(tokens: ZidTokens, path: string, query: Record<string, string>): Promise<Record<string, unknown>> {
     const qs = new URLSearchParams(query).toString();
+    return this.send(tokens, "GET", `${path}${qs ? `?${qs}` : ""}`);
+  }
+
+  private async send(tokens: ZidTokens, method: "GET" | "POST", path: string, json?: Record<string, unknown>): Promise<Record<string, unknown>> {
     let res;
     try {
-      res = await this.fetchImpl(`${ZID_API_BASE}${path}${qs ? `?${qs}` : ""}`, {
-        method: "GET",
+      res = await this.fetchImpl(`${ZID_API_BASE}${path}`, {
+        method,
         headers: {
           Accept: "application/json",
           "Accept-Language": "en",
           Authorization: `Bearer ${tokens.authorization}`,
           "X-Manager-Token": tokens.managerToken,
+          ...(json ? { "Content-Type": "application/json" } : {}),
         },
+        ...(json ? { body: JSON.stringify(json) } : {}),
         signal: AbortSignal.timeout(ZID_TIMEOUT_MS),
       });
     } catch {

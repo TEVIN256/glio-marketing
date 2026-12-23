@@ -14,7 +14,7 @@ import { PATH_HEADER } from "./lib/two-step";
 // Zid's permission page, the callback exchanges the code (the "Connect Zid store" journey there still checks
 // the signed-in user itself), setup offers sign-up or sign-in; /api/zid/events checks its header secret.
 const PUBLIC_PREFIXES = ["/s", "/login", "/auth/callback", "/auth/confirm", "/u", "/api/unsubscribe", "/privacy", "/terms", "/support", "/api/cron",
-  "/api/zid/events", "/integrations/zid/install", "/integrations/zid/callback", "/integrations/zid/setup"];
+  "/api/zid/events", "/api/zid/orders", "/integrations/zid/install", "/integrations/zid/callback", "/integrations/zid/setup"];
 
 /** The company website (home, privacy, terms, support) and the sign-in pages are public. */
 export function isPublicPath(pathname: string): boolean {

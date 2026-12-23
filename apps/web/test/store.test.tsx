@@ -58,7 +58,7 @@ describe("StoreCard", () => {
       ...view, orders: 0, grossMinor: 0n, refundedMinor: 0n, netMinor: 0n, cancelledOrders: 0, adSpendMinor: null,
       tiktokSpendMinor: null, tiktokWebValueMinor: null, tracking: "not_enough_data",
       connection: { ...view.connection, lastSyncedAt: "2026-01-31T10:00:00.000Z" },
-      today: { day: "2026-01-31", checkedAt: "2026-01-31T10:00:00.000Z", currency: "SAR", orders: 1, netMinor: 11_500n },
+      today: { day: "2026-01-31", checkedAt: "2026-01-31T10:00:00.000Z", currency: "SAR", orders: 1, netMinor: 11_500n, cancelledOrders: 1, zidEvent: "order.status.update" },
     };
     const html = renderToStaticMarkup(<StoreCard view={fresh} t={dict.en} lang="en" canManage {...props} />);
     expect(html).toContain(dict.en.storeTodayTitle);
@@ -66,6 +66,8 @@ describe("StoreCard", () => {
     expect(html).toContain(dict.en.storePeriodTitle);
     expect(html).toContain("115.00");
     expect(html).toContain("Provisional");
+    expect(html).toContain("updated automatically by Zid&#x27;s event: order status changed");
+    expect(html).toContain("Cancelled orders <span class=\"num\">1</span>");
     expect(html).toContain("synced successfully");
     // Not before the first sync, nor when the period has orders, nor without a today check.
     const plain = renderToStaticMarkup(<StoreCard view={view} t={dict.en} lang="en" canManage {...props} />);

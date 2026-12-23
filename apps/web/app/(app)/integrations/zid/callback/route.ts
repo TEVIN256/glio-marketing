@@ -10,7 +10,7 @@ import {
   ZID_INSTALL_COOKIE, ZID_INSTALL_KEY_COOKIE, ZID_INSTALL_KEY_MAX_AGE_SECONDS, ZID_OAUTH_COOKIE, readPendingConnection, readZidInstallState,
 } from "@/lib/oauth-state";
 import { serverDb } from "@/lib/server-db";
-import { syncClientStore, zidKeys } from "@/lib/store";
+import { resubscribeZidStore, syncClientStore, zidKeys } from "@/lib/store";
 
 // The first sync of the last 30 days runs before the redirect (one request per store day).
 export const maxDuration = 60;
@@ -59,7 +59,10 @@ async function install(request: NextRequest, code: string | null) {
     const deps = { db, secrets: new VaultSecretStore(db) };
     const reconnected = await reconnectZidStore(deps, { store, tokens });
     console.info(JSON.stringify({ event: "zid_app_authorized", store: store.externalId, reconnected }));
-    if (reconnected > 0) return go("/integrations/zid/setup?st=reconnected");
+    if (reconnected > 0) {
+      await resubscribeZidStore(db, store.externalId); // Zid deleted the order-event webhooks on uninstall (ADR-081)
+      return go("/integrations/zid/setup?st=reconnected");
+    }
     const { key } = await createPendingZidInstall(deps, { store, tokens });
     return go("/integrations/zid/setup", key);
   } catch (err) {

@@ -172,6 +172,13 @@ describe("Zid store connection and sync", () => {
     calls = [];
     expect(await syncStoreSales(deps(), { connectionId, dateFrom: "2026-01-09", dateTo: "2026-01-09", now: () => at })).toMatchObject({ todayOrders: null });
     expect(calls).toHaveLength(1);
+    // A Zid order event about today: today only, and the check says what started it.
+    calls = [];
+    expect(await syncStoreSales(deps(), { connectionId, dateFrom: "2026-01-10", dateTo: "2026-01-10", today: true, todayOnly: true,
+      trigger: "zid:order.create", now: () => at + 120_000 })).toMatchObject({ days: 0, todayOrders: 2 });
+    expect(calls).toHaveLength(1);
+    const [last] = await exec.query("select payload->>'trigger' as t from store_payloads where connection_id = $1 order by id desc limit 1", [connectionId]);
+    expect(last!.t).toBe("zid:order.create");
     delete ordersByDay["2026-01-10"];
   });
 

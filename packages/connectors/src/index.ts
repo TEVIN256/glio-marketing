@@ -5,7 +5,7 @@ export { DEMO_EXTERNAL_ID, demoTikTokFetch } from "./demo.ts";
 export * from "./campaigns.ts";
 export {
   ZidConnector, type ZidConnectorOptions, type ZidTokens, type ZidStore, type RedactedOrder, type ZidOrdersDay,
-  redactOrder, utcOffsetFor, ZID_ORDERS_ENDPOINT, ZID_PAGE_SIZE,
+  redactOrder, utcOffsetFor, ZID_ORDERS_ENDPOINT, ZID_PAGE_SIZE, ZID_WEBHOOKS_ENDPOINT,
 } from "./zid/connector.ts";
 export { ZID_APP_EVENTS, type ZidAppEvent, type ZidAppEventName, type ZidEventParse, parseZidEvent } from "./zid/events.ts";
 export {

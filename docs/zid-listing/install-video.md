@@ -6,34 +6,36 @@ Target length: 6–10 minutes, one take, no editing needed. Show the screen only
 
 ## Before recording
 
-1. **A fresh development store.** In the Zid Partner Dashboard → Development stores, create a new one (for example "GLIO Video Store"). A store that never had GLIO shows the real first install. If it has no product, add one test product (any name, price 100 SAR) so you can place an order.
-2. **A clean browser window.** Use a new Chrome profile or a guest window: no bookmarks bar, no other tabs, and **not signed in to GLIO**. That keeps WAKE UP, other workspaces and personal email off the video.
+1. **The Webhooks scope must be saved.** Partners Dashboard → GLIO Marketing → General settings → Scopes: **Webhooks = Read and Write**, then **Save scopes**, then refresh the page and check it stayed. (On 2026-12-26 the scope was selected but not saved: the install got a token without it and Vercel logged `zid_order_webhooks_failed` / `ZID_SCOPE_MISSING`.)
+2. **A clean browser window.** Use a new Chrome profile or a guest window: no bookmarks bar, no other tabs, and **not signed in to GLIO**. That keeps WAKE UP, other workspaces and personal email off the video. Sign in to the Partners Dashboard in that window before you press Record, so no password is on the video.
 3. **A new GLIO account for the video:** `info+zidvideo@glioagency.org`. Mail to it arrives in the info@ inbox, so you can open the confirmation link. Never show the inbox list on screen, only the confirmation email.
-4. **Screen recording on the Mac:** press Cmd+Shift+5 → "Record Selected Portion" (the browser window only) → Record. Stop with the stop button in the menu bar.
-5. Close Slack, WhatsApp and mail notifications (Focus → Do Not Disturb).
+4. **Checkout details:** the storefront checkout shows the customer's name, email, phone and address on screen and on the order confirmation. Use a test name and email (for example "Test Customer"); don't linger on the confirmation page's contact details.
+5. **Screen recording on the Mac:** press Cmd+Shift+5 → "Record Selected Portion" (the browser window only) → Record. Stop with the stop button in the menu bar.
+6. Close Slack, WhatsApp and mail notifications (Focus → Do Not Disturb).
+
+What a new development store already has (seen on 2026-12-26, store 3322342): a product **Sony A7S III** (10,000 SAR, unlimited, published) and **5 sample orders** of it, SAR 50,075 in all. No product needs adding. Checkout offers card, Mada, Amex and **bank transfer**, no cash on delivery: use bank transfer (the order is created unpaid, no money moves). Zid then offers a charity donation: close it. While one bank-transfer order is unpaid, Zid refuses a second checkout for the same customer ("لا يمكن تنفيذ هذه العملية لوجود عملية دفع قائمة"), so the video uses **one order and its status changes**.
 
 ## Recording (in this order)
 
 Zid's email of 2026-12-23 asks the video to show, on a development store: **an event in the store (creating an order, changing its status) reaching the app right away**, and **store data syncing into the app, then a change in the store appearing in the app**. Steps 8 to 10 are those two points: take your time on them.
 
-Sign in to the Partners Dashboard before you press Record, so no password is on the video.
-
-1. **New development store.** Partners Dashboard → Development stores → create **GLIO Video Store** → open its dashboard.
-2. **Test product.** Products → add **Test Product**, 100 SAR, stock 10, published.
-3. **Install.** App Market → search "GLIO" (جليو) → GLIO Marketing → 14-day free trial → install → **Activate**. (If the app isn't listed in the App Market while it is returned, install it the same way you installed it on GLIO Test Store.)
-4. **Zid's permission page** opens at once. Show the permissions (Orders read, Store details read, Webhooks) and approve.
+1. **New development store.** Partners Dashboard → **Development Store** → create **GLIO Video Store**.
+2. **Install from the Partners Dashboard** (the app isn't listed in the App Market while it is returned): All Apps → GLIO Marketing → **App details** tab → **Development store** section → **GLIO Video Store** → Install.
+3. **Activate.** Open the store's dashboard → apps icon → **My apps** → GLIO Marketing (under Deactivated apps) → **Activate**. Zid's dialog lists **Store Core Details (Read), Orders (Read), Webhooks (Read & Write)**: show it, click **Activate application**.
+4. **Zid's permission page** (oauth.zid.sa) lists reading orders and details, reading webhooks, creating/reading/deleting the app's own webhooks, and basic store information: show it, click **Install the app**.
 5. **GLIO setup page:** "Zid store connected — GLIO setup required" → **Create a GLIO account** with `info+zidvideo@glioagency.org` and a password.
 6. **Confirm the email:** open only the confirmation email (not the inbox list), click the link, back to the setup page.
-7. **Create the workspace.** GLIO syncs the store and opens its page. Scroll to **Store sales**: "The store synced successfully and has no orders in this period", and **Today so far: Orders 0**. (Store data syncing into the app.)
-8. **Event: new order.** In another tab, open the storefront, add Test Product to the cart, check out with cash on delivery, show the order confirmation. Back in GLIO, wait 5–10 seconds and **refresh the page** (don't press Sync): **Today so far: Orders 1**, net sales of the order, and "updated automatically by Zid's event: new order". Hold 3–4 seconds.
-9. **Event: status change.** In the Zid dashboard → Orders → open the new order → change its status to **Preparing**. Back in GLIO, refresh: "updated automatically by Zid's event: order status changed" with the new time.
-10. **A change in the store appears in the app.** Change the same order's status to **Cancelled** in Zid. Back in GLIO, refresh: **Today so far: Orders 0**, "Cancelled orders 1", "order status changed". Hold 3–4 seconds.
+7. **Create the workspace.** GLIO syncs the store and opens its page. Scroll to **Store sales**: **Today so far: Orders 5, SAR 50,075** (Zid's sample orders; 0 if the store was created on an earlier day) and "Selected period (finished days)". (Store data syncing into the app.)
+8. **Event: new order.** In another tab, open the storefront (store menu at the top right → Store URL), add the Sony camera to the cart → Complete the order → **bank transfer** → Pay now → close the donation offer. Back in GLIO, wait 10–15 seconds and **refresh the page** (don't press Sync): **Today so far: Orders 6**, net sales up by the order (10,020 with delivery), and "updated automatically by Zid's event: new order". Hold 3–4 seconds.
+9. **Event: status change.** Zid dashboard → house icon → Orders → open the new order → Order status **Preparing**. Back in GLIO, refresh: "updated automatically by Zid's event: order status changed" with the new time.
+10. **A change in the store appears in the app.** Change the same order's status to **Cancelled** (check the badge at the top changes). Back in GLIO, refresh: **Orders 5**, "Cancelled orders 1", "order status changed". Hold 3–4 seconds.
 11. **Open GLIO from Zid:** Zid dashboard → My apps → GLIO Marketing → **Open App** → GLIO opens.
-12. *(Optional)* Uninstall and install again: the store shows "needs reconnecting", then is active again with its history.
 
 Stop the recording.
 
-If an event step doesn't update after 30 seconds and a refresh, stop: don't send a video with a failure in it. Tell Claude the time, and check the Vercel logs for `zid_order_event`.
+If an event step doesn't update after 30 seconds and a refresh, stop: don't send a video with a failure in it. First check the order's status really changed in Zid (on 2026-12-26 a cancellation hadn't been saved), then check the Vercel logs for `zid_order` (`zid_order_webhooks` after Activate; `zid_order_event` per delivery).
+
+Verified on store 3322342 (2026-12-26): subscription after reinstall 11:48; Preparing → Today so far 6 orders, SAR 60,095 at 11:57; Cancelled → 5 orders, SAR 50,075, "Cancelled orders 1" at 12:04. The **new order** event (step 8) wasn't seen live yet, because that store's first order came before its subscription.
 
 ## Sending it
 

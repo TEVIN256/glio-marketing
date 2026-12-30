@@ -66,3 +66,4 @@ Note the step, the time and the message on screen, say we'll fix and resubmit, a
 - **2026-12-26: order events verified** on development store 3322342 after saving the Webhooks scope and reinstalling (the first install had no Webhooks scope: `ZID_SCOPE_MISSING`). Status changes Preparing and Cancelled updated "Today so far" by themselves within seconds. Next: record the video (`install-video.md`), reply to Zid's email, resubmit.
 - **2026-12-27:** install video sent (Drive, anyone with the link) in reply to the testing-issues email. Zid answered that no new version was in the queue.
 - **2026-12-29: resubmitted** (Publish → Resubmit for review); status **In review**. Don't withdraw it, change scopes or uninstall GLIO from the development stores while it is in review.
+- **2026-12-30: published.** Zid reviewed the video (new order reaching GLIO at once, figures updating on a status change and a cancellation) and published GLIO Marketing (9406) on the Zid App Market.

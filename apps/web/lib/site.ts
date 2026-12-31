@@ -25,7 +25,7 @@ export const COMPANY = {
   crNumber: "7042386917" as string | null,
 } as const;
 
-export const POLICY_UPDATED = "2026-12-10";
+export const POLICY_UPDATED = "2026-12-31";
 
 type Section = { heading: string; paragraphs: string[]; bullets?: string[] };
 
@@ -133,6 +133,7 @@ export const site = {
           "بيانات الحساب: البريد الإلكتروني وكلمة المرور (مشفّرة لدى مزوّد المصادقة). وإن فعّلت التحقق بخطوتين: اسم الجهاز الذي تختاره والمفتاح السري لتطبيق المصادقة، ويحفظهما مزوّد المصادقة ولا يظهر المفتاح لأحد بعد الإعداد.",
           "بيانات مساحة العمل: أسماء العملاء وأسماء أعضاء الفريق وصلاحياتهم.",
           "بيانات المنصات الإعلانية التي تربطها بموافقتك: معرّف الحساب الإعلاني واسمه وعملته، وأرقام أداء الحملات (الإنفاق، الظهور، النقرات، التحويلات) وأسماء الحملات.",
+          "للمتاجر التي تثبّت غليو من سوق تطبيقات زد: رقم المتجر واسم الباقة ونوعها وحالة الاشتراك وتاريخ انتهائه.",
           "سجل تدقيق بالإجراءات المهمة داخل المنصة (مثل إنشاء تقرير أو عرض لوحة عميل).",
           "ما ترسله إلينا بالبريد الإلكتروني، مثل طلب عرض توضيحي (الاسم، الشركة، الموقع، بيانات التواصل).",
         ],
@@ -167,6 +168,15 @@ export const site = {
           "عند ربط متجر في زد أو سلة بموافقة صاحبه، نقرأ تفاصيل المتجر وقائمة الطلبات فقط (قراءة دون تعديل) لنعرض ما باعه المتجر فعلًا بجانب نتائج الإعلانات.",
           "نحذف بيانات العملاء (الأسماء والجوالات والبريد والعناوين) قبل الحفظ، ونحفظ لكل طلب رقمه ووقته وحالته وإجماليه وعملته ومصدره فقط (وفي سلة أيضًا سعر الصرف ومبالغ الاسترداد إن وُجدت)، ومنها مجاميع يومية.",
           "يمكنك فصل المتجر في أي وقت من داخل غليو فتُحذف مبيعاته ومفاتيح الوصول، ولإلغاء الإذن نهائيًا ألغِ تثبيت التطبيق من لوحة تحكم المتجر في زد أو سلة.",
+        ],
+      },
+      {
+        heading: "تثبيت غليو من سوق تطبيقات زد",
+        paragraphs: [
+          "عندما يثبّت التاجر تطبيق GLIO Marketing من سوق تطبيقات زد ويوافق على صلاحياته، ترسل زد إلى غليو إشعارات عن التطبيق في ذلك المتجر: رقم المتجر واسم الباقة ونوعها وحالة الاشتراك وتاريخ انتهائه، ولا نحفظ غيرها. تتضمن هذه الإشعارات أيضًا بريد التاجر ورقم جواله، ولا نحفظهما. الدفع والفواتير تتولاهما زد، ولا يطّلع غليو على بيانات البطاقة أو الدفع.",
+          "إن لم يكن لدى التاجر حساب في غليو بعد، تبقى مفاتيح الوصول إلى المتجر بانتظاره مدة أقصاها 7 أيام حتى ينشئ حسابًا أو يسجّل الدخول، ويحتفظ المتصفح الذي ثبّت منه بمفتاح لمرة واحدة يربط التثبيت بحسابه. يُحذف التثبيت غير المكتمل ومفاتيحه بعد 7 أيام، أو فورًا عند إلغاء تثبيت التطبيق.",
+          "بصلاحية الإشعارات (Webhooks) يطلب غليو من زد إشعاره عند إنشاء طلب أو تغيّر حالته أو حالة دفعه أو استرداده، لتتحدث أرقام المتجر خلال ثوانٍ. يتضمن إشعار زد الطلب كاملًا ومعه بيانات العميل، ولا يقرأ غليو منه إلا تاريخ الطلب، ثم يعيد قراءة طلبات ذلك اليوم كما هو موضح أعلاه (بعد حذف بيانات العملاء). لا يُحفظ الإشعار نفسه ولا يُسجَّل.",
+          "إلغاء تثبيت التطبيق في زد ينهي وصول غليو إلى المتجر: تُحذف مفاتيح الوصول وتتوقف المزامنة وتحذف زد إشعارات الطلبات، وتتوقف مساحة العمل مؤقتًا عند انتهاء الباقة. ويبقى سجل مبيعات المتجر في مساحة العمل حتى يفصل مالكها المتجر أو يحذف العميل أو مساحة العمل.",
         ],
       },
       {
@@ -408,6 +418,7 @@ export const site = {
           "Account data: your email address and password (hashed by our authentication provider). If you turn on two-step sign-in: the device name you choose and your authenticator app's secret key, kept by our authentication provider; the key is not shown to anyone after setup.",
           "Workspace data: client names, team members' names and their roles.",
           "Ad platform data you connect with your consent: the ad account ID, name and currency, campaign names, and campaign performance figures (spend, impressions, clicks, conversions).",
+          "For stores that install Glio from the Zid App Market: the store number and the app's plan name and type, subscription status and end date.",
           "An audit log of important actions in the platform (such as creating a report or viewing a client dashboard).",
           "What you send us by email, such as a demo request (name, company, website, contact details).",
         ],
@@ -442,6 +453,15 @@ export const site = {
           "When a store owner connects their Zid or Salla store with their consent, we read only the store's details and its order list (read-only, no changes) to show what the store actually sold next to advertising results.",
           "Customer details (names, phone numbers, emails and addresses) are removed before anything is saved. For each order we keep only its number, time, status, total, currency and sales channel (for Salla also the exchange rate and any refund amounts), and daily totals computed from them.",
           "You can disconnect the store from inside Glio at any time, which deletes its sales and access keys; to withdraw access completely, also uninstall the app in the store's Zid or Salla dashboard.",
+        ],
+      },
+      {
+        heading: "Installing Glio from the Zid App Market",
+        paragraphs: [
+          "When a merchant installs GLIO Marketing from the Zid App Market and approves its permissions, Zid sends Glio notices about the app on that store: the store number, the plan name and type, the subscription status and its end date. We keep only these. The notices also contain the merchant's email and phone number; we don't store them. Payment and invoices are handled by Zid: Glio never sees card or payment details.",
+          "If the merchant doesn't have a Glio account yet, the store's access keys wait for up to 7 days while they create one or sign in, and the browser they installed from keeps a one-time key that links the installation to their account. An unfinished installation and its keys are deleted after 7 days, or at once if the app is uninstalled.",
+          "With the Webhooks permission, Glio asks Zid to notify it when an order is created or its status, payment status or refund changes, so the store's figures update within seconds. Zid's notification contains the whole order, including customer details; Glio reads only the order's date, then reads that day's orders again as described above (customer details removed). The notification itself is neither stored nor logged.",
+          "Uninstalling the app in Zid ends Glio's access to the store: its access keys are deleted, syncing stops, Zid removes the order notifications, and the workspace pauses when the plan ends. The store's sales history stays in the workspace until its owner disconnects the store, deletes the client or deletes the workspace.",
         ],
       },
       {

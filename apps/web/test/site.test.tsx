@@ -108,8 +108,13 @@ describe("support page (the Zid listing's support channel)", () => {
     for (const lang of ["ar", "en"] as const) {
       expect(fill(site[lang].supportIntro, lang)).toContain(COMPANY.email);
       expect(site[lang].supportEmailBody).toContain("\n");
-      expect(site[lang].supportFaq).toHaveLength(8);
+      expect(site[lang].supportFaq).toHaveLength(9);
+      // The Google warning answer says GLIO only reads, and how to remove its access.
+      const google = site[lang].supportFaq[6]!.paragraphs.join(" ");
+      expect(google).toContain("myaccount.google.com");
+      expect(google).toContain("GLIO");
     }
+    expect(site.en.supportFaq[6]!.heading).toContain("Google hasn't verified this app");
     // The trial length stated must match the Zid plan (14 days) in both languages.
     expect(site.en.supportFaq[1]!.paragraphs.join(" ")).toContain("14-day");
     expect(site.ar.supportFaq[1]!.paragraphs.join(" ")).toContain("14 يومًا");

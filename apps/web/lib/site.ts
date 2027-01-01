@@ -257,6 +257,13 @@ export const site = {
         paragraphs: ["من صفحة متجرك في جليو اختر المنصة الإعلانية وسجّل الدخول إليها ووافق على الصلاحيات. يقرأ جليو أرقام الإعلانات، ولا يغيّر أي حملة أو ميزانية دون موافقتك."],
       },
       {
+        heading: "تظهر رسالة «لم تتحقق Google من هذا التطبيق» عند ربط إعلانات جوجل",
+        paragraphs: [
+          "لم يُكمل جليو بعدُ إجراءات التحقق من التطبيقات لدى جوجل، لذلك تعرض جوجل هذه الشاشة التحذيرية. جليو يقرأ أرقام حملاتك فقط (التكلفة ومرات الظهور والنقرات والإحالات الناجحة وقيمتها)، ولا ينشئ أو يعدّل أو يحذف أي شيء في إعلانات جوجل.",
+          "للمتابعة تأكد أن اسم التطبيق GLIO، ثم اضغط «الإعدادات المتقدمة» (Advanced) ثم رابط المتابعة إلى GLIO، ووافق على الصلاحية. ويمكنك إلغاء وصول جليو في أي وقت: افصل الحساب من داخل جليو، أو من myaccount.google.com ← الأمان ← الاتصالات بتطبيقات وخدمات الجهات الخارجية ← GLIO ← إزالة.",
+        ],
+      },
+      {
         heading: "كيف ألغي الاشتراك؟",
         paragraphs: ["ألغِ الاشتراك أو احذف التطبيق من «تطبيقاتي» في زد. تتوقف مزامنة مبيعات المتجر، وتتوقف مساحة العمل عند انتهاء الاشتراك. وإذا ثبّتّ التطبيق مرة أخرى يعود الربط تلقائيًا."],
       },
@@ -540,6 +547,13 @@ export const site = {
       {
         heading: "How do I connect my ad accounts?",
         paragraphs: ["On your store's page in GLIO, choose the ad platform, sign in to it and approve the permissions. GLIO reads your ad figures and never changes a campaign or budget without your approval."],
+      },
+      {
+        heading: "Google shows \"Google hasn't verified this app\" when I connect Google Ads",
+        paragraphs: [
+          "GLIO hasn't completed Google's app verification yet, so Google shows this warning screen. GLIO only reads your campaign figures (cost, impressions, clicks, conversions and conversion value) and never creates, changes or deletes anything in Google Ads.",
+          "To continue, check that the app name is GLIO, then click \"Advanced\" and the link to continue to GLIO, and approve the permission. You can remove GLIO's access at any time: disconnect the account in GLIO, or go to myaccount.google.com → Security → Third-party apps & services → GLIO → Remove.",
+        ],
       },
       {
         heading: "How do I cancel?",

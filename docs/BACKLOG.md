@@ -5,6 +5,11 @@ When an item is built, move its outcome to `DECISIONS.md` (ADR) and `RUNBOOK.md`
 
 ## Next
 
+- **Vercel Pro (owner, parked 2027-01-01).** Hobby is for non-commercial use only and GLIO now takes paid Zid
+  subscriptions, so a pause of the project is possible. Upgrade: team GLIO MARKETING → Settings → Billing → Upgrade to Pro
+  (about $20/month incl. $20 usage), set a Spend Management limit; leave variables and domains alone. Then update RUNBOOK
+  ("Hobby plan"). After that: Supabase Pro for daily backups.
+
 ### Zid follow-ups (store sales live and verified on WAKE UP, 2026-11-28, ADR-039)
 
 - When the first partial return appears, calibrate the exact refund deduction against that order (RUNBOOK).
